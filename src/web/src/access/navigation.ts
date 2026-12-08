@@ -23,3 +23,9 @@ export function providerErrorMessage(search: string): string | null {
   const code = new URLSearchParams(search).get("access_error");
   return code && Object.hasOwn(providerErrors, code) ? providerErrors[code] : null;
 }
+
+/** access-kit 的預設停用原因是英文；介面一律顯示中文。 */
+export function disabledReasonText(reason: string | null | undefined): string {
+  if (!reason || reason === "Provider credentials are not configured") return "尚未設定這個登入供應商";
+  return reason;
+}

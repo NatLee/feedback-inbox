@@ -1,5 +1,7 @@
 # Inbox 對外連線與來信稽核設計
 
+> 公開版說明：三個不公開的分析儀表板專案以「私有儀表板 A／B／C」代稱。
+
 使用者已授權 GitHub＋Google 原帳號綁定／登入與 MCP/API OAuth。這是完整存取階段，保留前一輪主題動態與全部原有資料權限。共用協定由不可分叉的 crates/access-kit 快照提供，服務自己的 adapter 與前端獨立。
 
 ## 本庫介面與資料最小化
@@ -28,10 +30,10 @@ MCP/API 是領域唯讀操作，不提供通知發送、帳號管理、匯入或
 | Vault | search_keywords, get_keyword, inspect_expression, compare_expressions | 原owner/public/group可見性；public仍是登入使用者可見 |
 | Inbox | list_sites, search_feedback, get_feedback, get_feedback_stats | 每次site membership，admin原有全站權限 |
 | CDP | list_sites, get_site_overview, list_pages, list_segments, get_person_events | people/events必須people:read；其餘reports:read與site membership |
-| Sinyi | news_summary, news_list, volume_trend, trust_summary, reputation_summary | 原member讀取權限；import token仍只匯入 |
-| Hotel | get_my_hotels, hotel_overview, hotel_evaluation, compare_hotels, search_hotel_posts | 每次viewable_hotel：主要飯店／競品／admin |
+| 私有儀表板 A | news_summary, news_list, volume_trend, trust_summary, reputation_summary | 原member讀取權限；import token仍只匯入 |
+| 私有儀表板 B | 五個唯讀報表工具：可見對象清單、單一對象總覽、評價、競品比較、貼文搜尋 | 每次重新檢查可檢視對象：主要對象／競品／admin |
 | Sentiment | analyze_sentiment | conversion原文/t2s/tw2s；原payload限制；無模型回503，不能示例冒充 |
-| KEYPO | list_topics, volume_trend, sentiment_distribution, search_posts, hot_keywords | 原topic owner/quota/filter/exclusion/sentiment語意 |
+| 私有儀表板 C | list_topics, volume_trend, sentiment_distribution, search_posts, hot_keywords | 原topic owner/quota/filter/exclusion/sentiment語意 |
 
 ## 身分與登入政策
 
@@ -91,13 +93,13 @@ ES新增server自己的users/password/session bootstrap，可重用同host primi
 - domain reuse不重複計數；API與MCP各有獨立通道。公開Inbox表單與CDPcollector維持原行為與原統計，不把「接受但略過的bot」誤稱新增事件。
 - 禁止記錄token、cookie、code、完整query/payload、回饋內文、訪客屬性、推論文本。event操作名來自registry，未知值只記unknown。
 - 90天詳細紀錄；durable每日aggregate供7/30/90天圖表；頁面明示時間範圍，不宣稱永久all-time。記錄與aggregate更新需交易一致。資料庫記錄失敗不能靜默假裝可稽核，回明確503且不要執行尚未開始的操作。
-- 有期限、撤銷、無scope、wrongaudience、disableduser、失去site/hotel/topic權限都必須拒絕。invalidtoken事件只供admin看且不得把原token寫log。
+- 有期限、撤銷、無scope、wrongaudience、disableduser、失去site／對象／topic權限都必須拒絕。invalidtoken事件只供admin看且不得把原token寫log。
 - Body/參數長度限制、credential/user速率限制、clientregistry與pendingflow有界且清理過期資料。外部issuer/token/JWKS請求設定timeout，不追隨任意redirect。
 
 ## 必要測試與驗收
 
 core：PKCE wrongverifier/reuse/expiry，redirect exactmatch，scope escalation，wrongresource，state replay/browser mismatch，Google badiss/aud/nonce/signature，identity conflict/noemailmerge，refreshrotation/reusefamily revoke，revocation immediate，disabledaccount，audit counts1only，own/admin visibility，expiry/migrationsrestart。
-host：每repo至少一條成功API與同工具MCP實際SDKclient呼叫，一條原權限拒絕；CDP跨site/people scope、Hotel跨hotel、Vaultprivate/group、KEYPO別人topic等必測。保持舊tests與Docker可建置。
+host：每repo至少一條成功API與同工具MCP實際SDKclient呼叫，一條原權限拒絕；CDP跨site/people scope、私有儀表板B跨對象、Vaultprivate/group、私有儀表板C別人topic等必測。保持舊tests與Docker可建置。
 UI：真實建立key→呼叫API/MCP→用量增加→撤銷後拒絕；provider未設定／已綁定／解除、consent同意拒絕等可控環境測試。新功能截圖需由真實localhost mockclient/provider產生並明示示範，不能截HTML造假。
 正式GitHub/Google client註冊、正式回呼URL、品牌色與alt意義列在需人工確認項目；未有正式credentials時仍完整實作＋mock驗證，不宣稱正式連線已完成。
 

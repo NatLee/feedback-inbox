@@ -581,5 +581,12 @@ pub async fn thanks(
             escape_html(&site.name)
         )
     };
-    Ok(page("已經收到你的訊息",&format!("<span class=\"stamp\">RECEIVED / 收件回執</span><h1>已經收到你的訊息</h1><p>{}</p>{back}",escape_html(&version.schema.success_message)),embed))
+    Ok(page(
+        "已經收到你的訊息",
+        &format!(
+            "<span class=\"stamp\">收件回執</span><h1>已經收到你的訊息</h1><p>{}</p>{back}",
+            escape_html(&version.schema.success_message)
+        ),
+        embed,
+    ))
 }

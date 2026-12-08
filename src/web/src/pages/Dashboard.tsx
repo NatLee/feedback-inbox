@@ -19,7 +19,7 @@ export function Dashboard() {
     <PageBody>
       <PageHeader
         title={`${user.display_name}，你好`}
-        subtitle="CORRESPONDENCE / 收件、分流、留下處理進度"
+        subtitle="收件、分流、留下處理進度。"
         actions={
           <Link to="/inbox" className="btn btn-secondary">
             打開收件匣 <ArrowRight size={16} />
@@ -76,7 +76,7 @@ export function Dashboard() {
           <section className="card">
             <div className="insight-heading recent-heading">
               <div>
-                <span className="eyebrow">THE LATEST / 新到的信</span>
+                <span className="eyebrow">新到的信</span>
                 <h3>最近來信</h3>
               </div>
               <Link to="/inbox" className="btn btn-ghost">

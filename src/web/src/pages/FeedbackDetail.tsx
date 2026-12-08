@@ -102,7 +102,7 @@ function Notes({
   return (
     <section className="handling-notes card" aria-label="處理歷史">
       <h2 className="border-b border-zinc-100 px-4 py-3 text-sm font-semibold sm:px-5 dark:border-zinc-800">
-        <span className="section-index">04 / 處理歷史</span>處理紀錄
+        處理紀錄
       </h2>
       <ol className="flex flex-col gap-4 px-4 py-4 sm:px-5">
         <li className="flex gap-3 text-sm text-zinc-500 dark:text-zinc-400">
@@ -340,11 +340,11 @@ export function FeedbackDetailPage() {
             <section className="message-paper card p-4 sm:p-5" key={data.id} aria-label="來信閱讀">
               <div className="letter-letterhead">
                 <span>
-                  03 / 來信閱讀
-                  <small>來信原文 / #{String(data.id).padStart(5, "0")}</small>
+                  來信原文
+                  <small>#{String(data.id).padStart(5, "0")}</small>
                 </span>
                 <span className="received-stamp">
-                  RECEIVED
+                  已收件
                   <small>
                     {new Date(data.created_at).toLocaleDateString("zh-TW")}
                   </small>

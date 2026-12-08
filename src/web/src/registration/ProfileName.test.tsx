@@ -8,7 +8,7 @@ import { Settings } from "../pages/Settings";
 import { fakeApi } from "../test/fakeApi";
 
 test("a registrant can edit and save a 100-character display name without truncation", async () => {
-  const user = { id: 2, username: "new.reader", display_name: "Reader", role: "member", email: "", hotel_id: null };
+  const user = { id: 2, username: "new.reader", display_name: "Reader", role: "member", email: "" };
   const calls = fakeApi({
     "GET /meta": () => ({ version: "1.0.0" }),
     "GET /auth/state": () => ({ setup_required: false, user }),
@@ -16,7 +16,7 @@ test("a registrant can edit and save a 100-character display name without trunca
     "PATCH /auth/me": body => ({ ...user, ...(body as object) }),
   });
   function SessionSettings() { const { auth } = useApp(); return auth?.user ? <Settings /> : null; }
-  render(<MemoryRouter><AppProvider><ToastProvider><Routes><Route element={<Outlet context={{ hotels: { main: null, competitors: [] }, reloadHotels: async () => {} }} />}><Route index element={<SessionSettings />} /></Route></Routes></ToastProvider></AppProvider></MemoryRouter>);
+  render(<MemoryRouter><AppProvider><ToastProvider><Routes><Route element={<Outlet />}><Route index element={<SessionSettings />} /></Route></Routes></ToastProvider></AppProvider></MemoryRouter>);
   const name = await screen.findByLabelText("顯示名稱", { exact: true });
   const longName = "A".repeat(100);
   await userEvent.clear(name);

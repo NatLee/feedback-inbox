@@ -80,7 +80,7 @@ def run(repo, browser, args):
   p.get_by_label('確認密碼',exact=True).fill(PASSWORD)
   p.get_by_role('button',name='建立管理員',exact=True).click()
   expect(p.get_by_role('button',name='登出',exact=True)).to_be_visible()
-  adminpath='/users' if repo=='bigdata-keypo' else '/settings'
+  adminpath=args.admin_path
   p.goto(base+adminpath,wait_until='networkidle')
   expect(p.locator('#registration-mode')).to_have_value('closed')
   anon=browser.new_context(viewport={'width':1440,'height':1000},reduced_motion='reduce');contexts.append(anon)
@@ -155,7 +155,6 @@ def run(repo, browser, args):
   login(r,base,boundary_username,password=boundary_password)
   expect(r.get_by_role('button',name='登出',exact=True)).to_be_visible()
   assert rejected.request.get(base+'/api/auth/state').json()['user']['display_name']=='B'*100
-  if repo=='bigdata-keypo':assert len(rejected.request.get(base+'/api/filters').json())==5
   p.get_by_label('申請狀態',exact=True).select_option('rejected')
   expect(p.get_by_text('拒絕原因：QA: team membership could not be verified',exact=True)).to_be_visible()
   assert not errors,errors
@@ -173,6 +172,7 @@ if __name__ == '__main__':
  parser.add_argument('--port',type=int,default=0,help='Local port; default chooses an available port')
  parser.add_argument('--channel',default='chrome',help='Playwright browser channel; default uses installed Google Chrome')
  parser.add_argument('--output-dir',type=Path,default=ROOT/'docs/images',help='Directory for eight password-free screenshots')
+ parser.add_argument('--admin-path',default='/settings',help='Page that holds the registration administration panel; default /settings')
  args=parser.parse_args()
  args.binary=args.binary.resolve();args.output_dir=args.output_dir.resolve()
  if not args.binary.is_file():parser.error('Build the API first or pass --binary with an existing host executable')

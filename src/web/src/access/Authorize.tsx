@@ -14,7 +14,7 @@ export function Authorize({ requestId }: { requestId?: string }) {
     return () => { current = false; };
   }, [id]);
   return <main className="access-workspace access-consent">
-    <p className="access-rubric">應用授權 / OAUTH CONSENT</p>
+    <p className="access-rubric">應用授權</p>
     {error ? <p role="alert">{error}</p> : !consent ? <p role="status">正在核對授權請求…</p> : <>
       <h1>授權 {consent.client_name}</h1>
       <p>以 {consent.user.display_name}（{consent.user.username}）的身分授權此應用。</p>

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { accessRequest } from "./api";
-import { safeAuthorizeNext, providerErrorMessage } from "./navigation";
+import { disabledReasonText, safeAuthorizeNext, providerErrorMessage } from "./navigation";
 import type { Provider } from "./types";
 import "./access.css";
 
@@ -22,7 +22,7 @@ export function ProviderButtons() {
     {error && <p>{error}</p>}
     <div>{providers.map(provider => <div key={provider.provider}>
       <button className="btn btn-secondary w-full" type="button" disabled={!provider.enabled} onClick={() => start(provider)}>使用 {provider.name} 登入</button>
-      {!provider.enabled && <p className="hint">{provider.disabled_reason ?? "尚未設定登入供應商"}</p>}
+      {!provider.enabled && <p className="hint">{disabledReasonText(provider.disabled_reason)}</p>}
     </div>)}</div>
   </section>;
 }

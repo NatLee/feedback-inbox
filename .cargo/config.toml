@@ -1,0 +1,5 @@
+# Incremental compilation stays off for every crate in this repository
+# (src/api, crates/access-kit, crates/ai-kit): incremental caches under
+# target/ grow without bound and have filled the disk before.
+[build]
+incremental = false

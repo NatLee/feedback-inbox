@@ -1,4 +1,5 @@
 import {
+  ArrowRight,
   Globe,
   FileCheck2,
   KeyRound,
@@ -40,23 +41,15 @@ function Brand() {
     <Link to="/" className="brand flex items-center gap-3">
       <img src="/favicon.svg" alt="" className="size-8" />
       <span className="leading-tight">
-        <span className="block text-sm font-semibold tracking-tight">
-          Feedback Inbox
-        </span>
-        <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
-          CORRESPONDENCE DESK
-        </span>
+        <span className="brand-name">Feedback Inbox</span>
+        <span className="brand-tag">來信工作桌</span>
       </span>
     </Link>
   );
 }
 
 function navClass(isActive: boolean): string {
-  return `desk-nav-link flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors ${
-    isActive
-      ? "bg-brand-50 font-semibold text-brand-700 dark:bg-brand-950/70 dark:text-brand-200"
-      : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 dark:text-zinc-400 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
-  }`;
+  return isActive ? "desk-nav-link is-active" : "desk-nav-link";
 }
 
 function SidebarNav({ onNavigate }: { onNavigate?: () => void }) {
@@ -92,7 +85,7 @@ interface ThemeControls {
 function ThemeToggle({ theme, onThemeChange }: ThemeControls) {
   return (
     <div
-      className="flex rounded-lg bg-zinc-100 p-1 dark:bg-zinc-800"
+      className="theme-switch"
       role="radiogroup"
       aria-label="外觀"
     >
@@ -103,11 +96,6 @@ function ThemeToggle({ theme, onThemeChange }: ThemeControls) {
           aria-checked={theme === value}
           title={label}
           onClick={() => onThemeChange(value)}
-          className={`flex flex-1 items-center justify-center rounded py-1 transition-colors ${
-            theme === value
-              ? "bg-white text-brand-700  dark:bg-zinc-950 dark:text-brand-300"
-              : "text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-100"
-          }`}
         >
           <Icon className="size-4" />
           <span className="sr-only">{label}</span>
@@ -121,7 +109,7 @@ function SidebarFooter({ theme, onThemeChange }: ThemeControls) {
   const { logout, meta } = useApp();
   const user = useUser();
   return (
-    <div className="flex flex-col gap-2 border-t border-zinc-200 pt-3 dark:border-zinc-800">
+    <div className="rail-foot flex flex-col gap-2 pt-3">
       <div className="flex items-center gap-1">
         <span className="flex min-w-0 flex-1 items-center gap-2 px-2 py-2">
           <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-300">
@@ -131,7 +119,7 @@ function SidebarFooter({ theme, onThemeChange }: ThemeControls) {
             <span className="block truncate text-sm font-semibold">
               {user.display_name}
             </span>
-            <span className="block text-[11px] text-zinc-500 dark:text-zinc-400">
+            <span className="block truncate text-xs text-zinc-500 dark:text-zinc-400">
               {ROLE_LABEL[user.role]}
               {meta ? `・v${meta.version}` : ""}
             </span>
@@ -143,7 +131,7 @@ function SidebarFooter({ theme, onThemeChange }: ThemeControls) {
           title="登出"
         >
           <LogOut className="size-4" />
-          <span className="text-xs">登出</span>
+          <span className="sr-only">登出</span>
         </button>
       </div>
       <ThemeToggle theme={theme} onThemeChange={onThemeChange} />
@@ -161,33 +149,21 @@ export function Layout() {
 
   return (
     <div className="desk-app min-h-screen lg:flex">
-      <aside className="desk-rail sticky top-0 hidden h-screen w-64 shrink-0 flex-col gap-6 border-r border-zinc-200 bg-white px-3 py-4 lg:flex dark:border-zinc-800 dark:bg-zinc-900">
+      <aside className="desk-rail sticky top-0 hidden h-screen shrink-0 flex-col gap-6 lg:flex">
         <div className="px-2">
           <Brand />
         </div>
         <div className="flex-1 overflow-y-auto">
-          <p className="rail-label">MAILROOM / 工作分區</p>
           <SidebarNav />
-          <div className="desk-note">
-            <span className="rail-issue" aria-hidden="true">
-              POST
-              <br />
-              ROOM.
-            </span>
-            <span>每一封來信，</span>
-            <strong>都值得好好回應。</strong>
-            <p>
-              收件、分工、留下進度。
-              <br />
-              把對話交給團隊接續。
-            </p>
-            <Link to="/inbox?status=open">查看待處理訊息 →</Link>
-          </div>
+          <Link to="/inbox?status=open&sort=oldest" className="rail-shortcut">
+            查看待處理訊息
+            <ArrowRight className="size-4" />
+          </Link>
         </div>
         <SidebarFooter theme={theme} onThemeChange={setTheme} />
       </aside>
 
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-zinc-200 bg-white/90 px-4 py-3  lg:hidden dark:border-zinc-800 dark:bg-zinc-900/90">
+      <header className="desk-mobile-bar sticky top-0 z-30 flex items-center justify-between px-4 py-3 lg:hidden">
         <Brand />
         <button
           className="btn btn-ghost px-2"
@@ -204,7 +180,7 @@ export function Layout() {
             className="absolute inset-0 bg-zinc-950/50"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute inset-y-0 left-0 flex w-64 flex-col gap-6 bg-white px-3 py-4  dark:bg-zinc-900">
+          <div className="desk-drawer absolute inset-y-0 left-0 flex w-72 max-w-full flex-col gap-6 px-4 py-4">
             <div className="flex items-center justify-between px-2">
               <Brand />
               <button
@@ -224,12 +200,6 @@ export function Layout() {
       )}
 
       <main className="min-w-0 flex-1">
-        <div className="desk-topline">
-          <span>
-            <span className="desk-live" /> CORRESPONDENCE REGISTER
-          </span>
-          <span>來信有序，回應有心。</span>
-        </div>
         <Outlet />
       </main>
     </div>
@@ -238,7 +208,7 @@ export function Layout() {
 
 export function PageBody({ children }: { children: ReactNode }) {
   return (
-    <div className="page-body mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-10 lg:py-9">
+    <div className="page-body mx-auto px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
       {children}
     </div>
   );
