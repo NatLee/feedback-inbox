@@ -60,7 +60,7 @@ export function Badge({ tone = "neutral", children, title }: { tone?: BadgeTone;
   return (
     <span
       title={title}
-      className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold whitespace-nowrap ${BADGE_TONES[tone]}`}
+      className={`inline-flex items-center gap-1 rounded-md px-2 py-0 text-xs leading-6 font-semibold whitespace-nowrap ${BADGE_TONES[tone]}`}
     >
       {children}
     </span>
@@ -126,13 +126,13 @@ export function Dialog({
   if (!open) return null;
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto p-4 sm:pt-20">
-      <div className="absolute inset-0 bg-zinc-950/40 -[2px]" onClick={onClose} />
+      <div className="absolute inset-0 bg-zinc-950/50" onClick={onClose} />
       <div
         ref={ref}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`card relative w-full ${wide ? "max-w-2xl" : "max-w-md"} p-5 `}
+        className={`card dialog-panel relative w-full ${wide ? "max-w-2xl" : "max-w-md"} p-6`}
       >
         <div className="mb-4 flex items-center justify-between gap-2">
           <h2 className="font-semibold">{title}</h2>

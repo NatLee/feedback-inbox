@@ -55,7 +55,7 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
   return (
     <div className="desk-login">
       <section className="login-story">
-        <span className="eyebrow">FEEDBACK INBOX / EST. FOR YOUR TEAM</span>
+        <span className="eyebrow">Feedback Inbox・來信工作桌</span>
         <div className="login-envelope" aria-hidden="true">
           <span>Dear team,</span>
           <i>
@@ -63,7 +63,7 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
             <br />
             都有回音。
           </i>
-          <small>YOURS, YOUR CUSTOMERS</small>
+          <small>你的顧客　敬上</small>
         </div>
         <h2>
           讓每一封來信，
@@ -78,7 +78,7 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
       </section>
       <div className="login-form-wrap">
         {children ?? <form
-          className="card w-full max-w-sm p-6"
+          className="card w-full max-w-md"
           aria-busy={busy}
           onSubmit={(e) => {
             e.preventDefault();
@@ -91,14 +91,14 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
               <h1 className="font-semibold tracking-tight">{setupRequired ? "建立第一位管理員" : "Feedback Inbox"}</h1>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">
                 {setupRequired
-                  ? "首次啟用 / FIRST LOGIN"
+                  ? "首次啟用"
                   : "網站表單的收件匣"}
                 {meta ? `・v${meta.version}` : ""}
               </p>
             </div>
           </div>
           {setupRequired && <div className="first-login-note">
-            <p className="eyebrow">01 建立帳號 / 02 邀請團隊</p>
+            <p className="eyebrow">先建立帳號，再邀請團隊</p>
             <p>由你保管工作空間的第一把鑰匙。建立後即可登入，再由管理員設定成員註冊與審核。</p>
           </div>}
           <label className="label" htmlFor="login-username">
@@ -174,16 +174,14 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
             )}
             {setupRequired ? "建立管理員" : "登入"}
           </button>
-          <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">
-            {setupRequired
-              ? "這個帳號可以新增網站和其他成員。之後這個畫面就不會再出現。"
-              : "沒有帳號或忘記密碼，請找管理員。"}
-          </p>
+          {setupRequired && (
+            <p className="mt-4 text-xs text-zinc-500 dark:text-zinc-400">
+              這個帳號可以新增網站和其他成員。之後這個畫面就不會再出現。
+            </p>
+          )}
           {!setupRequired && <><RegistrationNotice /><RegistrationLoginLink /><ProviderButtons/></>}
         </form>}
-        <p className="login-footer">
-          A LITTLE MORE PERSONAL. A LOT MORE ORGANIZED.
-        </p>
+        <p className="login-footer">來信有序，回應有心。</p>
       </div>
     </div>
   );

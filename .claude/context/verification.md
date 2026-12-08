@@ -1,0 +1,69 @@
+How this repository is verified, the last recorded results, and the tooling quirks of the screenshot scripts. Read it before claiming something works, before re-capturing README images, or when a capture script fails.
+
+# Verification
+
+## Suites and last results (2026-12-07, working tree after the interface polish)
+
+| Command | Where | Result |
+|---|---|---|
+| `cargo fmt --check` | `src/api` | pass |
+| `cargo clippy --all-targets -- -D warnings` | `src/api` | pass |
+| `cargo test` | `src/api` | 80 passed (33 unit; integration: access 5, ai_workflow 9, api 16, forms 8, registration 4, replies 5) |
+| `pnpm build` (tsc + vite) | `src/web` | pass |
+| `pnpm test` (vitest) | `src/web` | 16 files, 58 tests passed |
+| `python docs/frontend_style_audit.py` | repo root | pass (42 source files) |
+| `bash docs/smoke-test.sh <base-url>` | against a fresh, empty instance | "smoke test ok" |
+
+The helper crates have their own tests (`cargo test --manifest-path crates/ai-kit/Cargo.toml`, `cargo test --all-features` in `crates/access-kit`); they were not re-run in the December rounds.
+
+The smoke test creates the administrator itself, so it only works against an empty database with SMTP unset (it asserts `smtp_configured: false`). It generates a random password per run.
+
+## Screenshot and browser scripts
+
+All need Python with Playwright and a Chromium or Chrome binary. None stores credentials; they read them from the environment.
+
+| Script | Produces | Needs |
+|---|---|---|
+| `docs/capture-screenshots.py` | `screenshot-*.png` | a running demo-seeded instance; `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME` |
+| `docs/capture-workflow.py` | `workflow-01..03.png`, `feature-motion.webm` | the same instance plus `DEMO_DATABASE_PATH` (its SQLite file: the script restores the message it edits, timestamps included); video needs an ffmpeg that Playwright accepts |
+| `docs/verify-insights.py` | assertions only | `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME` |
+| `docs/verify-registration.py --binary <path> [--port N] [--channel C] [--output-dir D]` | `registration-*.png` | starts its own instance from the built binary; `--channel` defaults to `chrome` (an installed Google Chrome) |
+| `docs/verify-forms-ai.py` | `forms-ai-*.png`, `docs/forms-ai-browser-results.json` | `FI_DISPOSABLE_WORKFLOW_TEST=true` (refuses to run otherwise); the Docker Compose stack in `docs/compose.forms-ai-test.yml` (app on 127.0.0.1:18987, Mailpit on 127.0.0.1:18025); the AI fixture `docs/fixtures/ai-provider.py`; it serves its own integration pages on 19088–19089 |
+| `docs/verify-forms-ai-restart.py` | `docs/forms-ai-restart-results.json` | `FI_DISPOSABLE_WORKFLOW_TEST=true`, the same stack, and the browser results written by `verify-forms-ai.py` |
+| `docs/capture-access.py --url <base> --mock-providers` | `access-*.png`, `access-workflow.webm` | a server built with `--features access-kit/test-support` and started with `ACCESS_TEST_MOCK_PROVIDER_URL`; `ACCESS_SCREENSHOT_PASSWORD`; `ACCESS_CAPTURE_PROBE` (an external MCP SDK probe); optional `ACCESS_CAPTURE_LEGACY_PACING`. See `docs/access.md` |
+
+Browser selection: `capture-screenshots.py`, `capture-workflow.py` and `capture-access.py` read `PLAYWRIGHT_CHROMIUM_EXECUTABLE`; `capture-screenshots.py`, `capture-workflow.py`, `verify-insights.py` and `verify-forms-ai.py` read `PLAYWRIGHT_CHANNEL`; `verify-registration.py` takes `--channel`. On the owner's machine a Playwright Chromium is already in the user cache: point `PLAYWRIGHT_CHROMIUM_EXECUTABLE` at it (ad-hoc scripts there also use `PLAYWRIGHT_CHROMIUM_PATH`) instead of downloading browsers.
+
+Quirks met on the development machine:
+
+- Video recording failed with "Video rendering requires ffmpeg" because the cached Playwright ffmpeg did not match the installed driver. Workaround without downloading: a private `PLAYWRIGHT_BROWSERS_PATH` whose expected `ffmpeg-<rev>/ffmpeg-mac` is a symlink to a system ffmpeg.
+- Run Python with `PYTHONDONTWRITEBYTECODE=1`, otherwise `docs/__pycache__/` appears in the working tree.
+- The capture scripts import `assert_computed_styles` from the style audit, so a style regression fails the capture as well.
+- Start throwaway instances with `FI_BIND`, `FI_DATA_DIR`, `FI_STATIC_DIR` (the built `src/web/dist`), matching `FI_PUBLIC_URL` / `ACCESS_PUBLIC_URL`, a raised `FI_RATE_LIMIT`, and throwaway `FI_AI_SECRET_KEY` and `FI_DEMO_PASSWORD` values; seed with `feedback-inbox demo`. Never point a script at a database holding real data.
+
+## README checks
+
+The two READMEs must stay structurally identical. After editing either, compare their image lists and confirm every local path exists:
+
+```bash
+diff <(grep -o 'docs/images/[A-Za-z0-9._-]*' README.md) <(grep -o 'docs/images/[A-Za-z0-9._-]*' README.zh_tw.md)
+grep -oh 'docs/[A-Za-z0-9._/-]*' README.md README.zh_tw.md | sort -u | while read -r p; do [ -e "$p" ] || echo "missing: $p"; done
+```
+
+On 2026-12-08 both READMEs had the same 22 headings, the same 52 local links and images in the same order, identical environment-variable tables, and no missing paths.
+
+## How the current README images were produced (2026-12-07)
+
+- `screenshot-*`, `workflow-*`, `feature-motion.webm`, `registration-*`: the repository scripts, unmodified.
+- `forms-ai-*`: a temporary copy of `verify-forms-ai.py` with different ports, a local stand-in for the test mailbox and the repository's AI fixture. The repository script itself was not run.
+- `access-*`, `first-login-*`: a temporary script driving the real UI (key create/revoke, OAuth client registration, consent, PKCE exchange, usage audit). `capture-access.py` itself was not run.
+
+## Not verified
+
+- Docker and Docker Compose paths (image build, nginx proxy) in the December rounds.
+- Provider sign-in with GitHub / Google, the mock-provider flow and the MCP SDK probe. `access-01-login.png` therefore shows the "providers not configured" state, the same as `access-login-unconfigured.png`.
+- `docs/verify-forms-ai-restart.py`.
+- `docs/access-qa.json`, `docs/forms-ai-*-results.json` and `docs/themed-motion-style-audit.json` were not regenerated and describe earlier runs.
+- Real SMTP delivery, real third-party webhooks and paid AI providers are not exercised by any recorded verification; tests use local fixtures.
+- CI on the hosting account (blocked by a billing limit).
+- The English README was not reviewed by a native speaker.

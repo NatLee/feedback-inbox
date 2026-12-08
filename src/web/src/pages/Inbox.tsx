@@ -142,7 +142,7 @@ export function InboxPage() {
     <PageBody>
       <PageHeader
         title="收件匣"
-        subtitle="01 / 到件帳 · 依來源與收件時間，整理每一個聲音。"
+        subtitle="依來源與收件時間，整理每一個聲音。"
         actions={
           <a
             className="btn btn-secondary"
@@ -155,22 +155,17 @@ export function InboxPage() {
       />
 
       <div
-        className="mail-folders mb-3 flex flex-wrap gap-1"
+        className="mail-folders"
         role="tablist"
         aria-label="狀態"
       >
-        <span className="folder-heading">02 / 狀態分類</span>
+        <span className="folder-heading sr-only">狀態分類</span>
         {TABS.map((tab) => (
           <button
             key={tab.value}
             role="tab"
             aria-selected={status === tab.value}
             onClick={() => set({ status: tab.value || undefined })}
-            className={`rounded-lg px-3 py-2 text-sm transition-colors ${
-              status === tab.value
-                ? "bg-brand-600 font-semibold text-white dark:bg-brand-500 dark:text-zinc-950"
-                : "text-zinc-600 hover:bg-zinc-200/70 dark:text-zinc-400 dark:hover:bg-zinc-800"
-            }`}
           >
             {tab.label}
           </button>

@@ -5,7 +5,7 @@ Verified 2026-11-27 against local Google Chrome 158.0.8127.37, the built React f
 ## Automated checks
 
 - Full frontend suite: `cd src/web && pnpm exec vitest run --maxWorkers=2`: **49 tests passed**.
-- `cd src/web && pnpm build`: passed. Keypo retains its existing bundle size advisory.
+- `cd src/web && pnpm build`: passed. A private sibling app built in the same batch kept its existing bundle-size advisory.
 - Source spacing/weight/effect audit: passed using the existing `keyword-vault/docs/audit-styles.py` rules with this repository as ROOT.
 - Twelve added frontend cases cover closed registration, confirmation mismatch, pending isolation, configured providers only, safe OAuth continuation, first-admin priority, active session refresh, policy/rejection controls, queue/audit pagination, stale 409 refresh, applicant account badges, and saving a 100-character profile name without truncation.
 - All six suites initially run together with default workers saturated the host and produced old and new test timeouts. Complete suites subsequently passed in two-repository batches with two workers per repository; timeout limits were unchanged.

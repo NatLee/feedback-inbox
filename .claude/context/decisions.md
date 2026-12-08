@@ -1,0 +1,40 @@
+Decisions and their reasons, newest last. Read it before proposing a redesign, a rename, a new dependency or a change of tooling, so settled questions are not reopened by accident.
+
+# Decisions
+
+Dates are when the decision was recorded; "owner" means the repository owner asked for or confirmed it.
+
+## Product and scope
+
+- 2026-11-25 — Full rewrite as Rust (axum) + SQLite backend and React SPA, shipped with Docker Compose. No legacy code, history or data; neutral product name "Feedback Inbox"; MIT © Nat Lee. The repository is meant to be made public. (owner)
+- 2026-11-25 — Synthetic demo data only (`feedback-inbox demo`), using reserved example domains. No real customer names or data anywhere, including screenshots. (owner)
+- 2026-11-27 — Visual identity: a "correspondence desk" in vermilion and cream paper with envelope and postmark details. The cover is an editable SVG illustration, not a product screenshot.
+- 2026-11-27 — First visit creates the administrator at `/first-login`; there is no default account or password. Earlier (date not recorded, see `docs/design.md`) setup was made a single atomic insert after a test showed six concurrent setup requests each creating an administrator.
+- 2026-11-27 — Access (API keys, OAuth, MCP, provider binding) is a shared crate, `crates/access-kit`, with the host owning users and authorization. The crate is a vendored, hash-checked snapshot (`crates/access-kit/SNAPSHOT.json`; verify with `python3 -B crates/access-kit/scripts/snapshot.py --check`). Inferred from the access design spec: the same snapshot serves the other rewrite projects, so do not edit it casually; any edit makes the check fail.
+- 2026-11-28 — Registration is closed by default with an approval mode; it is separate from OAuth dynamic client registration.
+- 2026-11-28 — nginx serves the frontend and proxies the API; only nginx publishes a port. The standalone image target is kept.
+- 2026-11-28 — AI is optional and off by default. `crates/ai-kit` is a generic, public transport crate; prompts, permissions and job state stay in the host. Human approval of an exact saved reply version is required; automation is limited to approved fixed templates. This repository is the public origin of `ai-kit`: private projects copy the crate from here with its origin and licence notes, and nothing (domain source, prompts, fixtures, configuration) ever flows back into this repository.
+- 2026-11-29 — v1.0.0 tagged as the first baseline.
+
+## Interface (2026-12-07 polish round, owner request: check, make it look better, README with screenshots)
+
+- Keep the identity (vermilion/cream, product name, Traditional Chinese copy) and all functionality; no feature, API or data-model changes in a polish pass.
+- One shared token set in `src/web/src/index.css` (`--desk-*` for colour, radius, shadow). New UI uses these tokens instead of ad-hoc colours.
+- Body text is at least 13px; one primary action per screen; light and dark are tuned separately for AA contrast; no horizontal overflow at 390px.
+- English rubric labels were replaced by Traditional Chinese (for example the public form stamp and the review-queue empty state). UI text is Traditional Chinese throughout.
+- The public form and receipt pages stay server-rendered with inline CSS and no JavaScript; they follow the system colour scheme.
+- `docs/frontend_style_audit.py` is a gate: spacing in 4px multiples, font weights 400/600 only, lucide icons square at 16/20/24 with 1.5 stroke, no backdrop blur or forbidden shadow utilities. `.lucide { flex-shrink: 0 }` exists because icons were squeezed in flex rows at phone width.
+- No new styling dependencies; Tailwind v4 and lucide-react only.
+
+## Documentation (2026-12-08, owner)
+
+- The README is bilingual: `README.md` in English, `README.zh_tw.md` in Traditional Chinese, same structure, images and commands, each linking to the other. Change both together.
+- The README leads with a screen-by-screen tour before setup. UI labels in the English README stay in Chinese with an English gloss.
+- `CHANGELOG.md` follows Keep a Changelog, in English; user-visible changes get an `[Unreleased]` entry.
+- Verification write-ups under `docs/` are records of their time and are not rewritten when the UI changes; the README says so.
+
+## Tooling
+
+- There is no frontend lint script; `pnpm build` runs the TypeScript check and `docs/frontend_style_audit.py` covers the visual rules. The December polish rounds avoided adding tooling; the owner has neither asked for nor rejected a linter.
+- 2026-12-08 — Rust incremental compilation is off (`.cargo/config.toml`) because incremental caches filled the disk. Run `cargo clean` at the end of a work session. (owner)
+- CI on the hosting account is blocked by a billing limit, so a red run there is not evidence of a code failure. Verify locally.

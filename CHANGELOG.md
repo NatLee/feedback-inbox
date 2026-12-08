@@ -4,6 +4,25 @@ Notable changes to Feedback Inbox are documented here using [Keep a Changelog](h
 
 ## [Unreleased]
 
+### Added
+
+- Project context for Claude Code: `.claude/CLAUDE.md` plus focused records in `.claude/context/` (architecture, decisions, verification, origin), and a repository-wide `.cargo/config.toml` that turns off incremental Rust builds.
+
+### Changed
+
+- Remove the names of private sibling projects from the current design specs, verification notes and the vendored `crates/access-kit` documentation (snapshot hashes regenerated); `docs/verify-registration.py` now takes the admin page from `--admin-path` (default `/settings`), and a registration test drops fixture fields it never used. Older git history is unchanged.
+- Refresh the interface around one shared set of design tokens: calmer shell, dashboard, inbox, message, site, review, access and registration screens, one primary action per screen, a 13px minimum text size, and tuned light and dark contrast.
+- Restyle the public hosted form and its receipt page, and replace the remaining English rubrics with Traditional Chinese labels.
+- Reorganise the README around a screen-by-screen tour with regenerated light, dark and mobile screenshots, and document the access, AI and demo environment variables.
+- Publish the README in two languages with identical structure: `README.md` in English and `README.zh_tw.md` in Traditional Chinese, each linking to the other.
+
+### Fixed
+
+- Bring the frontend back in line with `docs/frontend_style_audit.py` (spacing, font weights, icon sizes).
+- Translate the "provider credentials are not configured" message shown on the sign-in and connections screens.
+- Stop text and icons from being clipped or squeezed in the sidebar and at 390px width.
+- Remove the duplicated sign-in hint and a stray class on the dialog overlay.
+
 ## [1.0.0] - 2026-11-29
 
 First tagged baseline, collecting the previously untagged inbox, hosted forms and reviewed reply workflows.

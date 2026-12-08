@@ -55,7 +55,7 @@ export function RegisterForm() {
   if (policy?.setup_required) return <Navigate to="/first-login" replace />;
   const next = safeRegistrationNext(location.search);
   return <form className="login-form registration-form w-full max-w-md" aria-busy={busy} onSubmit={e => { e.preventDefault(); void submit(); }}>
-    <p className="registration-rubric">MEMBERSHIP / 成員登記</p>
+    <p className="registration-rubric">成員登記</p>
     <h1>{pending ? "申請已送出，等待審核" : "註冊帳號"}</h1>
     {error && <ErrorBanner message={error} />}
     {!policy && !error && <p role="status">正在確認註冊方式…</p>}

@@ -18,54 +18,31 @@ export function TriageBoard({ data }: { data: Stats }) {
     { key: "done", title: "已完成", value: data.by_status.done },
   ];
   return (
-    <section className="correspondence-desk" aria-label="來信分流工作台">
+    <section className="correspondence-desk card" aria-label="來信分流工作台">
       <div className="desk-editorial">
-        <div className="desk-edition">
-          <span>THE CORRESPONDENCE DESK</span>
-          <span>來信處理編輯台 / 01</span>
-        </div>
         <div className="editorial-copy">
-          <div>
-            <span className="eyebrow">LET EVERY VOICE BE HEARD</span>
-            <h2>
-              {open ? (
-                <>
-                  把等待，
-                  <br />
-                  變成回應。
-                </>
-              ) : (
-                <>
-                  每一封，
-                  <br />
-                  都有了回音。
-                </>
-              )}
-            </h2>
-            <p>
-              先接住等得最久的聲音。
-              <br />
-              從一封來信，開始今天的工作。
-            </p>
-          </div>
-          <Link to="/inbox?status=open&sort=oldest" className="open-postmark">
-            <span>WAITING TO BE HEARD</span>
-            <strong>{open.toLocaleString()}</strong>
-            <span>
-              封等待處理 <ArrowRight size={16} />
-            </span>
-          </Link>
+          <span className="eyebrow">今天的工作</span>
+          <h2>{open ? "把等待，變成回應。" : "每一封，都有了回音。"}</h2>
+          <p>先接住等得最久的聲音，從一封來信開始今天的工作。</p>
         </div>
+        <p className="open-count">
+          <strong>{open.toLocaleString()}</strong>
+          封等待處理
+        </p>
+        <Link
+          to="/inbox?status=open&sort=oldest"
+          className="open-postmark btn btn-primary"
+        >
+          從最舊的來信開始 <ArrowRight size={16} />
+        </Link>
         <div
           className="mail-status-register"
           role="group"
           aria-label={`未處理 ${data.by_status.new}、處理中 ${data.by_status.in_progress}、已完成 ${data.by_status.done} 則`}
         >
-          {statuses.map((s, i) => (
+          {statuses.map((s) => (
             <Link key={s.key} to={`/inbox?status=${s.key}`}>
-              <small>
-                0{i + 1} / {s.title}
-              </small>
+              <small>{s.title}</small>
               <strong>
                 {s.value.toLocaleString()}
                 <ArrowRight size={16} />
@@ -79,37 +56,27 @@ export function TriageBoard({ data }: { data: Stats }) {
       </div>
       <div className="letter-sorting">
         <div className="sorting-heading">
-          <span className="eyebrow">SORTED BY RECEIVED AGE</span>
+          <span className="eyebrow">依等待時間分流</span>
           <Clock3 size={16} />
         </div>
         <h3>今天，先拆哪一封？</h3>
         <p>收到至今的時間 · 僅待處理來信</p>
         <div className="envelope-trays">
-          {AGE_LANES.map((lane, i) => (
+          {AGE_LANES.map((lane) => (
             <Link
               key={lane.key}
               className={`sorting-envelope envelope-${lane.key}`}
               to={`/inbox?status=open&age=${lane.key}&sort=oldest`}
               aria-label={`${lane.title}：${data.open_age[lane.key]} 封，查看最舊來信`}
             >
-              <div className="envelope-letter">
-                <span>TO: THE TEAM</span>
-                <b>{lane.title}</b>
-                <small>{lane.hint}</small>
-              </div>
-              <div className="envelope-front">
-                <span className="envelope-index">
-                  0{i + 1}
-                  <small>RECEIVED</small>
-                </span>
-                <strong>
-                  {data.open_age[lane.key]}
-                  <small>封</small>
-                </strong>
-                <span className="envelope-open">
-                  拆閱 <ArrowRight size={16} />
-                </span>
-              </div>
+              <b className="envelope-title">{lane.title}</b>
+              <small className="envelope-hint">{lane.hint}</small>
+              <span className="envelope-count">
+                <strong>{data.open_age[lane.key]}</strong>封
+              </span>
+              <span className="envelope-open">
+                拆閱 <ArrowRight size={16} />
+              </span>
             </Link>
           ))}
         </div>
@@ -140,7 +107,7 @@ export function ArrivalCalendar({ data }: { data: Stats }) {
     <section className="arrival-calendar card">
       <div className="insight-heading">
         <div>
-          <span className="eyebrow">02 / ARRIVAL CALENDAR</span>
+          <span className="eyebrow">近 30 天</span>
           <h3>來信的節奏</h3>
         </div>
         <span className="calendar-total">
@@ -200,7 +167,7 @@ export function SiteWorkload({ sites }: { sites: Stats["sites"] }) {
     <section className="site-workload card">
       <div className="insight-heading">
         <div>
-          <span className="eyebrow">03 / ACROSS THE DESK</span>
+          <span className="eyebrow">各網站</span>
           <h3>網站處理負載</h3>
         </div>
         <label className="workload-filter">
@@ -226,15 +193,12 @@ export function SiteWorkload({ sites }: { sites: Stats["sites"] }) {
         </span>
       </div>
       <div className="workload-rows">
-        {sorted.map((site, i) => (
+        {sorted.map((site) => (
           <Link
             key={site.id}
             to={`/inbox?site_id=${site.id}&status=open&sort=oldest`}
             className="workload-row"
           >
-            <span className="workload-rank">
-              {String(i + 1).padStart(2, "0")}
-            </span>
             <div>
               <div className="workload-name">
                 <b>{site.name}</b>

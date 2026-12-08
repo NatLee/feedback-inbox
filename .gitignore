@@ -20,3 +20,7 @@ desktop.ini
 
 # Reusable crate build output
 crates/*/target/
+
+# Claude Code: project context under .claude/ is tracked; local-only files are not
+.claude/settings.local.json
+.claude/worktrees/

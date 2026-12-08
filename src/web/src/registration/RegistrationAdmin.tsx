@@ -77,7 +77,7 @@ export function RegistrationAdmin({ onReviewed }: { onReviewed?: () => void }) {
     finally { paging.current = false; setLoadingPage(false); }
   }
   return <div className="registration-admin card" aria-busy={busy || loading}>
-    <header><p className="registration-rubric">MEMBERSHIP DESK / 成員登記處</p><h2>註冊與審核</h2><p className="hint">控制新成員的加入方式，並保留每一次處理紀錄。新申請一律建立為一般成員。</p></header>
+    <header><p className="registration-rubric">成員登記</p><h2>註冊與審核</h2><p className="hint">控制新成員的加入方式，並保留每一次處理紀錄。新申請一律建立為一般成員。</p></header>
     {error && <ErrorBanner message={error} />}{notice && <p role="status" className="registration-notice">{notice}</p>}
     <form className="registration-controls" onSubmit={e => { e.preventDefault(); void mutate(async () => { const saved = await registrationRequest<Policy>("registration-policy", "PATCH", { mode }); setPolicy(saved); await reload(); setNotice("註冊方式已更新。"); }); }}>
       <label htmlFor="registration-mode">註冊方式<select id="registration-mode" aria-label="註冊方式" className="input" disabled={!policy || busy || loading} value={mode} onChange={e => setMode(e.target.value as Mode)}>{Object.entries(modes).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
