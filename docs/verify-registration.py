@@ -97,8 +97,8 @@ def run(repo, browser, args):
   expect(q.get_by_label('帳號',exact=True)).to_have_attribute('maxlength','64')
   submitted=[]
   q.on('request',lambda request:submitted.append(request.url) if request.method=='POST' and request.url.endswith('/api/auth/register') else None)
-  fill_signup(q,'qa.reader',password='short',confirmation='short')
-  expect(q.get_by_role('alert')).to_contain_text('12 到 256')
+  fill_signup(q,'qa.reader',password='a'*7,confirmation='a'*7)
+  expect(q.get_by_role('alert')).to_contain_text('8 到 200')
   fill_signup(q,'qa.reader',confirmation='Different password 2026')
   expect(q.get_by_role('alert')).to_contain_text('兩次輸入的密碼不一致')
   assert submitted==[]
@@ -138,7 +138,7 @@ def run(repo, browser, args):
   expect(p.get_by_text('註冊方式已更新。',exact=True)).to_be_visible()
   r.goto(base+'/register?next=https%3A%2F%2Fevil.example%2F',wait_until='networkidle')
   boundary_username='reader.'+'r'*57
-  boundary_password='p'*256
+  boundary_password='p'*200  # the 8-200 character maximum shared by every account (2026-12-09)
   r.get_by_label('顯示名稱（選填）',exact=True).fill('A'*100)
   fill_signup(r,boundary_username,password=boundary_password,confirmation=boundary_password)
   expect(r.get_by_role('button',name='登出',exact=True)).to_be_visible()

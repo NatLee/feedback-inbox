@@ -473,6 +473,9 @@ mod tests {
         assert!(validate_username("有中文").is_err());
         assert!(validate_password("1234567").is_err());
         assert!(validate_password("12345678").is_ok());
+        // 8–200 characters, counted as characters (owner decision 2026-12-09, same as registration).
+        assert!(validate_password(&"密".repeat(200)).is_ok());
+        assert!(validate_password(&"密".repeat(201)).is_err());
         assert_eq!(clean_email(" amy@example.com ").unwrap(), "amy@example.com");
         assert_eq!(clean_email("").unwrap(), "");
         assert!(clean_email("amy").is_err());

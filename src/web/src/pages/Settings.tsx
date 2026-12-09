@@ -9,6 +9,7 @@ import { Badge, Dialog, ErrorBanner, Loading, PageHeader, Spinner, useToast } fr
 import { useApp, useUser } from "../context";
 import { ROLE_LABEL, dateTime } from "../lib/format";
 import { errorText, useAsync } from "../lib/hooks";
+import { PASSWORD_HINT, passwordLengthOk } from "../lib/passwordRules";
 import type { Account, Role } from "../types";
 
 function Section({ title, hint, actions, children }: { title: string; hint?: string; actions?: ReactNode; children: ReactNode }) {
@@ -151,7 +152,7 @@ function Password() {
             value={next}
             onChange={(e) => setNext(e.target.value)}
           />
-          <p className="hint">至少 8 個字元。</p>
+          <p className="hint">{PASSWORD_HINT}</p>
         </div>
         <div>
           <label className="label" htmlFor="pw-again">
@@ -168,7 +169,7 @@ function Password() {
           {mismatch && <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">兩次打的不一樣</p>}
         </div>
         {error && <ErrorBanner message={error} />}
-        <button className="btn btn-primary self-start" disabled={busy || !current || next.length < 8 || next !== again}>
+        <button className="btn btn-primary self-start" disabled={busy || !current || !passwordLengthOk(next) || next !== again}>
           {busy ? <Spinner /> : <KeyRound className="size-4" />} 改密碼
         </button>
       </form>
@@ -230,7 +231,7 @@ function AccountDialog({
     }
   };
 
-  const ready = account ? password === "" || password.length >= 8 : username.trim().length >= 3 && password.length >= 8;
+  const ready = account ? password === "" || passwordLengthOk(password) : username.trim().length >= 3 && passwordLengthOk(password);
 
   return (
     <Dialog
@@ -304,7 +305,7 @@ function AccountDialog({
             value={password}
             onChange={(e) => setPassword(e.target.value)}
           />
-          <p className="hint">至少 8 個字元。請用別的管道把密碼交給對方，並請對方登入後自己改掉。</p>
+          <p className="hint">{PASSWORD_HINT}請用別的管道把密碼交給對方，並請對方登入後自己改掉。</p>
         </div>
         {!account && (
           <div>

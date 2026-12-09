@@ -278,7 +278,7 @@ With Docker, keep `FI_PUBLIC_URL` and `ACCESS_PUBLIC_URL` on the same origin. St
 
 Later members reach `/register` from 「註冊帳號」 (Register) on the sign-in page. Registration is closed on a new install. Under 「設定 → 註冊與審核」 (Settings → Registration and review) an administrator chooses between closed, approval required, or open. Closing only stops new applications; ones already submitted can still be handled.
 
-Password registration includes a confirmation field. Usernames are 3–64 letters, digits or `. _ -`; passwords are 12–256 characters; the display name is optional, up to 100 characters. Once Google / GitHub are configured, the registration page shows only the providers that are available. Registering through a provider creates an ordinary member and never merges with an existing account by email; the existing provider sign-in still only signs in accounts that are already linked.
+Password registration includes a confirmation field. Usernames are 3–64 letters, digits or `. _ -`; passwords are 8–200 characters, the same rule as every other account; the display name is optional, up to 100 characters. Once Google / GitHub are configured, the registration page shows only the providers that are available. Registering through a provider creates an ordinary member and never merges with an existing account by email; the existing provider sign-in still only signs in accounts that are already linked.
 
 Pending or rejected accounts cannot enter the workspace or use the API / MCP. Administrators browse applications by status, approve them, or reject them with a reason; the log underneath keeps the time and actor for each application, review and registration-setting change. Disabling or enabling an existing account is separate from registration review.
 

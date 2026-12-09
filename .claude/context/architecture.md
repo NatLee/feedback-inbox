@@ -27,7 +27,7 @@ Message status values: `new`, `in_progress`, `done`, `spam`. Roles: `admin`, `me
 ## Auth and access model
 
 - First visit on an empty database creates the administrator; the insert is atomic so concurrent setup requests yield exactly one account.
-- Passwords: Argon2. Sessions: HttpOnly, SameSite=Lax cookie; only a hash of the token is stored. `Secure` follows the public URL scheme unless `FI_COOKIE_SECURE` forces it.
+- Passwords: 8–200 characters everywhere, counted as characters (setup, settings, admin-created accounts and self-registration); hashed with Argon2. Sessions: HttpOnly, SameSite=Lax cookie; only a hash of the token is stored. `Secure` follows the public URL scheme unless `FI_COOKIE_SECURE` forces it.
 - Members only see sites they are a member of; administrators see everything and manage users, sites, providers and registration policy.
 - Registration is closed by default; pending or rejected accounts cannot use the workspace, API or MCP.
 

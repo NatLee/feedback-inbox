@@ -4,7 +4,7 @@ Feedback Inbox 的表單、收件匣與團隊備註可獨立使用。AI 預設�
 
 ## 操作實拍：發布、整合、核對、寄送
 
-以下是真實介面截圖，2026-12-07 依新版介面重拍：在隔離的本機執行個體上使用合成訪客、本機 Ollama 協定 fixture，以及相容 Mailpit API 的本機測試信箱。原本經 Compose、nginx 與 Mailpit 的完整驗證見[驗證紀錄](forms-ai-verification.md)。沒有呼叫付費模型或寄給外部客戶；模型內容是驗證用資料，不能據此判斷商用模型品質。
+以下是真實介面截圖，2026-12-09 依目前介面重拍：在隔離的本機執行個體上使用合成訪客、本機 Ollama 協定 fixture，以及相容 Mailpit API 的本機測試信箱。原本經 Compose、nginx 與 Mailpit 的完整驗證見[驗證紀錄](forms-ai-verification.md)。沒有呼叫付費模型或寄給外部客戶；模型內容是驗證用資料，不能據此判斷商用模型品質。
 
 ### 1. 發布表單，確認訪客看到的欄位
 

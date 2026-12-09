@@ -62,7 +62,7 @@ The owned Compose app/model/Mailpit containers, fixture volume/network, standalo
 
 ## Cover and screenshots
 
-The [editable SVG cover](images/forms-ai-cover.svg) illustrates hosted/custom forms → evidence and exact-version human review → customer correspondence. Its fixed-template branch states identity, consent, unique-rule and quota requirements. It is an illustration, not a screenshot or delivery receipt; on 2026-12-08 it was redrawn with the current interface's colours and labels. Actual application captures follow. They were retaken on 2026-12-07 for the refreshed interface: the same flow on a native local instance with the same AI fixture and a local Mailpit-compatible test SMTP server, not the Compose stack. The receipts above remain those of the original Compose run.
+The [editable SVG cover](images/forms-ai-cover.svg) illustrates hosted/custom forms → evidence and exact-version human review → customer correspondence. Its fixed-template branch states identity, consent, unique-rule and quota requirements. It is an illustration, not a screenshot or delivery receipt; on 2026-12-08 it was redrawn with the current interface's colours and labels. Actual application captures follow. They were retaken on 2026-12-09 for the current interface: the same flow on a native local instance with the same AI fixture and a local Mailpit-compatible test SMTP server, not the Compose stack. The receipts above remain those of the original Compose run.
 
 ![Published form builder with synthetic configuration](images/forms-ai-builder.png)
 ![Hosted published form with synthetic visitor data](images/forms-ai-hosted.png)

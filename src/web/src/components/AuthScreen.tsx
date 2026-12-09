@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { ErrorBanner, Spinner } from "../components/ui";
 import { useApp } from "../context";
 import { errorText } from "../lib/hooks";
+import { PASSWORD_ERROR, PASSWORD_HINT, passwordLengthOk } from "../lib/passwordRules";
 
 /** Shared themed account surface; lifecycle is owned by the route pages. */
 export function AuthScreen({ setupRequired, children }: { setupRequired: boolean; children?: ReactNode }) {
@@ -24,7 +25,7 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
     setError(null);
     if (setupRequired) {
       if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username.trim())) { setError("帳號要 3 到 32 個字元，只能用英數字和 _ . -"); return; }
-      if ([...password].length < 8 || [...password].length > 200) { setError("密碼需為 8 到 200 個字元"); return; }
+      if (!passwordLengthOk(password)) { setError(PASSWORD_ERROR); return; }
       if ([...displayName.trim()].length > 40) { setError("顯示名稱最多 40 個字元"); return; }
       if (password !== confirmation) { setError("兩次輸入的密碼不一致"); return; }
     }
@@ -151,7 +152,7 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
             onChange={(e) => setPassword(e.target.value)}
           />
           {setupRequired && <>
-            <p className="hint">8 到 200 個字元。</p>
+            <p className="hint">{PASSWORD_HINT}</p>
             <label className="label mt-3" htmlFor="login-confirmation">確認密碼</label>
             <input id="login-confirmation" className="input" type="password" autoComplete="new-password" value={confirmation} onChange={e=>setConfirmation(e.target.value)} />
           </>}
