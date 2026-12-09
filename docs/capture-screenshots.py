@@ -36,7 +36,7 @@ async def main():
         await page.get_by_label("密碼", exact=True).fill(PASSWORD)
         await page.get_by_role("button", name="登入", exact=True).click()
         await expect(page.get_by_role("button", name="登出", exact=True)).to_be_visible()
-        async def shot(path, filename, full=False):
+        async def shot(path, filename, full=False, tab=None):
             # Each image starts with a fresh document at its final viewport.
             capture_context = await browser.new_context(
                 viewport=page.viewport_size, storage_state=await context.storage_state(),
@@ -45,6 +45,11 @@ async def main():
             capture = await capture_context.new_page()
             capture.on("pageerror", lambda error: errors.append(str(error)))
             await capture.goto(URL + path, wait_until="networkidle")
+            if tab:
+                # Site tabs are local state, so open the one the README describes before capturing.
+                await capture.get_by_role("navigation", name="網站設定分頁").get_by_role("button", name=tab, exact=True).click()
+                await expect(capture.get_by_role("button", name="送測試通知")).to_be_visible()
+                await capture.wait_for_load_state("networkidle")
             await capture.evaluate("document.fonts.ready")
             await capture.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
             await capture.wait_for_timeout(250)
@@ -57,8 +62,9 @@ async def main():
         inbox = await (await context.request.get(URL + "/api/feedback")).json()
         detail = next((item for item in inbox["items"] if item["note_count"] > 0), inbox["items"][0])["id"]
         routes = [("/", "overview"), ("/inbox", "inbox"), (f"/inbox/{detail}", "detail"), (f"/sites/{sites[0]['id']}", "site")]
+        tabs = {"site": "通知與負責人"}  # the README shows the site's notification and owner settings
         for route, name in routes:
-            await shot(route, f"screenshot-{name}-light.png", full=name == "overview")
+            await shot(route, f"screenshot-{name}-light.png", full=name in ("overview", "site"), tab=tabs.get(name))
         await page.get_by_role("radio", name="深色", exact=True).click()
         await shot("/", "screenshot-overview-dark.png", full=True)
         await shot("/inbox", "screenshot-inbox-dark.png")

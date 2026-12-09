@@ -24,13 +24,13 @@ All need Python with Playwright and a Chromium or Chrome binary. None stores cre
 
 | Script | Produces | Needs |
 |---|---|---|
-| `docs/capture-screenshots.py` | `screenshot-*.png` | a running demo-seeded instance; `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME` |
+| `docs/capture-screenshots.py` | `screenshot-*.png` (the site image opens the 「通知與負責人」 tab and is full-page, matching its README caption) | a running demo-seeded instance; `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME` |
 | `docs/capture-workflow.py` | `workflow-01..03.png`, `feature-motion.webm` | the same instance plus `DEMO_DATABASE_PATH` (its SQLite file: the script restores the message it edits, timestamps included); video needs an ffmpeg that Playwright accepts |
 | `docs/verify-insights.py` | assertions only | `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME` |
 | `docs/verify-registration.py --binary <path> [--port N] [--channel C] [--output-dir D]` | `registration-*.png` | starts its own instance from the built binary; `--channel` defaults to `chrome` (an installed Google Chrome) |
 | `docs/verify-forms-ai.py` | `forms-ai-*.png`, `docs/forms-ai-browser-results.json` | `FI_DISPOSABLE_WORKFLOW_TEST=true` (refuses to run otherwise); the Docker Compose stack in `docs/compose.forms-ai-test.yml` (app on 127.0.0.1:18987, Mailpit on 127.0.0.1:18025); the AI fixture `docs/fixtures/ai-provider.py`; it serves its own integration pages on 19088–19089 |
 | `docs/verify-forms-ai-restart.py` | `docs/forms-ai-restart-results.json` | `FI_DISPOSABLE_WORKFLOW_TEST=true`, the same stack, and the browser results written by `verify-forms-ai.py` |
-| `docs/capture-access.py --url <base> --mock-providers` | `access-*.png`, `access-workflow.webm` | a server built with `--features access-kit/test-support` and started with `ACCESS_TEST_MOCK_PROVIDER_URL`; `ACCESS_SCREENSHOT_PASSWORD`; `ACCESS_CAPTURE_PROBE` (an external MCP SDK probe); optional `ACCESS_CAPTURE_LEGACY_PACING`. See `docs/access.md` |
+| `docs/capture-access.py --url <base> --mock-providers [--callback-port N]` | `access-*.png` except `access-login-unconfigured.png`, `access-workflow.webm`, `docs/access-qa.json` | a fresh demo-seeded server built with `--features access-kit/test-support` and started with `ACCESS_TEST_MOCK_PROVIDER_URL`; the loopback mock provider; `ACCESS_SCREENSHOT_PASSWORD`; `ACCESS_CAPTURE_PROBE` (the official-SDK probe below); optional `ACCESS_CAPTURE_LEGACY_PACING`. It asserts exactly one MCP call, so the database must be new. `--callback-port` pins the test OAuth client's callback (default: any free port). See `docs/access.md` |
 
 Browser selection: `capture-screenshots.py`, `capture-workflow.py` and `capture-access.py` read `PLAYWRIGHT_CHROMIUM_EXECUTABLE`; `capture-screenshots.py`, `capture-workflow.py`, `verify-insights.py` and `verify-forms-ai.py` read `PLAYWRIGHT_CHANNEL`; `verify-registration.py` takes `--channel`. On the owner's machine a Playwright Chromium is already in the user cache: point `PLAYWRIGHT_CHROMIUM_EXECUTABLE` at it (ad-hoc scripts there also use `PLAYWRIGHT_CHROMIUM_PATH`) instead of downloading browsers.
 
@@ -39,6 +39,7 @@ Quirks met on the development machine:
 - Video recording failed with "Video rendering requires ffmpeg" because the cached Playwright ffmpeg did not match the installed driver. Workaround without downloading: a private `PLAYWRIGHT_BROWSERS_PATH` whose expected `ffmpeg-<rev>/ffmpeg-mac` is a symlink to a system ffmpeg.
 - Run Python with `PYTHONDONTWRITEBYTECODE=1`, otherwise `docs/__pycache__/` appears in the working tree.
 - The capture scripts import `assert_computed_styles` from the style audit, so a style regression fails the capture as well.
+- Building what `capture-access.py` needs, offline and without debug info (`CARGO_PROFILE_DEV_DEBUG=0`): in `src/api`, `cargo build --offline --locked --features access-kit/test-support --bin feedback-inbox --example access_probe` (the probe is `src/api/examples/access_probe.rs`, using the official Rust MCP SDK); in `crates/access-kit`, `cargo build --offline --features test-support --example mock_provider`, then run it as `mock_provider 127.0.0.1:<port>`. `crates/access-kit` has no lockfile: copy `src/api/Cargo.lock` in for the build, point `CARGO_TARGET_DIR` at `src/api/target` to reuse compiled crates, and delete the copied lockfile afterwards. Copy the binaries out and `cargo clean` before capturing.
 - Start throwaway instances with `FI_BIND`, `FI_DATA_DIR`, `FI_STATIC_DIR` (the built `src/web/dist`), matching `FI_PUBLIC_URL` / `ACCESS_PUBLIC_URL`, a raised `FI_RATE_LIMIT`, and throwaway `FI_AI_SECRET_KEY` and `FI_DEMO_PASSWORD` values; seed with `feedback-inbox demo`. Never point a script at a database holding real data.
 
 ## README checks
@@ -52,18 +53,20 @@ grep -oh 'docs/[A-Za-z0-9._/-]*' README.md README.zh_tw.md | sort -u | while rea
 
 On 2026-12-08 both READMEs had the same 22 headings, the same 52 local links and images in the same order, identical environment-variable tables, and no missing paths.
 
-## How the current README images were produced (2026-12-07)
+## How the current documentation images were produced
 
-- `screenshot-*`, `workflow-*`, `feature-motion.webm`, `registration-*`: the repository scripts, unmodified.
-- `forms-ai-*`: a temporary copy of `verify-forms-ai.py` with different ports, a local stand-in for the test mailbox and the repository's AI fixture. The repository script itself was not run.
-- `access-*`, `first-login-*`: a temporary script driving the real UI (key create/revoke, OAuth client registration, consent, PKCE exchange, usage audit). `capture-access.py` itself was not run.
+- 2026-12-08, repository scripts: `screenshot-*` (`capture-screenshots.py`); `access-01-login`, `access-02-credentials`, `access-03-usage`, `access-consent`, `access-mobile-*`, `access-workflow.webm` and `docs/access-qa.json` (`capture-access.py --mock-providers`, with the loopback mock provider and the official MCP SDK probe, so they show linked GitHub / Google accounts).
+- 2026-12-07, repository scripts: `workflow-*`, `feature-motion.webm` (`capture-workflow.py`), `registration-*` (`verify-registration.py`).
+- 2026-12-07, temporary scripts against the real UI: `forms-ai-*` (a copy of `verify-forms-ai.py` with ports in the assigned range, the repository's AI fixture and a Mailpit-compatible local test SMTP server; `docs/forms-ai.md` and `docs/forms-ai-verification.md` say so), `first-login-*` and `access-login-unconfigured.png` (a native instance without provider credentials, the same screen the production image shows).
+- `forms-ai-cover.svg` was redrawn by hand on 2026-12-08 with the current tokens and labels. `cover.svg` is the earlier brand artwork; it never depicted a screen and is kept as is.
+- On 2026-12-08 every image referenced from the READMEs and `docs/` was compared with the current build; the frontend bundle hashes were identical to the build the 2026-12-07 captures came from.
 
 ## Not verified
 
 - Docker and Docker Compose paths (image build, nginx proxy) in the December rounds.
-- Provider sign-in with GitHub / Google, the mock-provider flow and the MCP SDK probe. `access-01-login.png` therefore shows the "providers not configured" state, the same as `access-login-unconfigured.png`.
-- `docs/verify-forms-ai-restart.py`.
-- `docs/access-qa.json`, `docs/forms-ai-*-results.json` and `docs/themed-motion-style-audit.json` were not regenerated and describe earlier runs.
+- Provider sign-in with real GitHub / Google credentials and real callback domains (only the loopback mock provider is exercised).
+- `docs/verify-forms-ai.py` and `docs/verify-forms-ai-restart.py` as-is (they need the Docker Compose stack, Mailpit and fixed ports outside the ranges used on the owner's machine).
+- `docs/forms-ai-*-results.json` and `docs/themed-motion-style-audit.json` were not regenerated and describe earlier runs (`docs/access-qa.json` is from the 2026-12-08 run).
 - Real SMTP delivery, real third-party webhooks and paid AI providers are not exercised by any recorded verification; tests use local fixtures.
 - CI on the hosting account (blocked by a billing limit).
 - The English README was not reviewed by a native speaker.

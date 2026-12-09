@@ -23,7 +23,7 @@
 
 三張 workflow PNG 為隔離 demo 的連續操作。所有 README 舊版介面截圖一併更新。封面仍由可編輯的 [cover.svg](images/cover.svg) 產生，是領域插畫，沒有宣稱真實業務數字。
 
-[實際操作 WebM](images/feature-motion.webm) 由 Playwright 記錄已登入後的工作流程；不含登入畫面。影片以 1440×1050 VP8 編碼，另解碼成逐格接觸表檢查游標／選信與內容切換。靜態 PNG 的動畫停在最終可讀狀態，不用靜態截圖宣稱動態。
+[實際操作 WebM](images/feature-motion.webm) 由 Playwright 記錄已登入後的工作流程；不含登入畫面。影片為 1440×1050（當時以 VP8 編碼；2026-12-07 依新版介面重錄後為 VP9），另解碼成逐格接觸表檢查游標／選信與內容切換。靜態 PNG 的動畫停在最終可讀狀態，不用靜態截圖宣稱動態。
 
 重拍時指定 `DEMO_URL`、`DEMO_PASSWORD`，Inbox 另需 `DEMO_DATABASE_PATH`；只可指向隔離本機 demo。帳密不寫入版本庫。可用 `PLAYWRIGHT_CHROMIUM_EXECUTABLE` 選擇既有本機 Chromium。
 

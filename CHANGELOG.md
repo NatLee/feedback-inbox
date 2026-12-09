@@ -15,6 +15,7 @@ Notable changes to Feedback Inbox are documented here using [Keep a Changelog](h
 - Restyle the public hosted form and its receipt page, and replace the remaining English rubrics with Traditional Chinese labels.
 - Reorganise the README around a screen-by-screen tour with regenerated light, dark and mobile screenshots, and document the access, AI and demo environment variables.
 - Publish the README in two languages with identical structure: `README.md` in English and `README.zh_tw.md` in Traditional Chinese, each linking to the other.
+- Re-capture the documentation images that no longer matched the interface or their captions: the account-connection screenshots, recording and `docs/access-qa.json` now come from `docs/capture-access.py` with the loopback mock providers (linked accounts, consent, usage), the site screenshot shows the notification and owner settings its caption names, and the README cover is redrawn with the current labels and colours. `docs/capture-access.py` gains `--callback-port`, `docs/capture-screenshots.py` opens the site's notification tab, and the forms guide now says its screenshots used a local Mailpit-compatible test mailbox.
 
 ### Fixed
 

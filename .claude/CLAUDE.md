@@ -48,7 +48,7 @@ Re-capturing README screenshots (details, ports and quirks in `context/verificat
 - `docs/capture-workflow.py`: the same, plus `DEMO_DATABASE_PATH`; video needs ffmpeg.
 - `docs/verify-registration.py --binary <path> [--port N] [--channel C]`.
 - `docs/verify-forms-ai.py`: `FI_DISPOSABLE_WORKFLOW_TEST=true` plus the Docker stack in `docs/compose.forms-ai-test.yml`.
-- `docs/capture-access.py --url <base> --mock-providers`: a `--features access-kit/test-support` build, `ACCESS_TEST_MOCK_PROVIDER_URL`, `ACCESS_SCREENSHOT_PASSWORD`, `ACCESS_CAPTURE_PROBE`.
+- `docs/capture-access.py --url <base> --mock-providers [--callback-port N]`: a fresh instance from a `--features access-kit/test-support` build pointed at the `mock_provider` example through `ACCESS_TEST_MOCK_PROVIDER_URL`, plus `ACCESS_SCREENSHOT_PASSWORD` and the `access_probe` example as `ACCESS_CAPTURE_PROBE` (build steps in `context/verification.md`).
 
 Run Python with `PYTHONDONTWRITEBYTECODE=1` so no `docs/__pycache__/` is left behind. Keep existing image filenames when re-capturing.
 
@@ -73,8 +73,8 @@ Run Python with `PYTHONDONTWRITEBYTECODE=1` so no `docs/__pycache__/` is left be
 ## Known gaps (as of 2026-12-08)
 
 - The Docker / Compose / nginx path was not re-verified in the December rounds.
-- `docs/capture-access.py`, `docs/verify-forms-ai.py` and `docs/verify-forms-ai-restart.py` were not run as-is in December. The current `access-*` and `forms-ai-*` images came from equivalent temporary scripts, so `access-01-login.png` shows the "providers not configured" state.
-- `docs/access-qa.json`, `docs/forms-ai-*-results.json` and `docs/themed-motion-style-audit.json` are from earlier runs. The verification write-ups in `docs/` describe older visuals.
+- `docs/verify-forms-ai.py` and `docs/verify-forms-ai-restart.py` were not run as-is in December (they need the Docker Compose stack, Mailpit and fixed ports). The current `forms-ai-*` images come from an equivalent native run with a Mailpit-compatible local test SMTP server, and `docs/forms-ai.md` says so. The `access-*` images were re-captured on 2026-12-08 with `docs/capture-access.py --mock-providers`, so they show linked accounts.
+- `docs/forms-ai-*-results.json` and `docs/themed-motion-style-audit.json` are from earlier runs; `docs/access-qa.json` is from the 2026-12-08 run. The verification write-ups in `docs/` describe older visuals.
 - Real SMTP delivery, third-party webhooks, paid AI providers and GitHub / Google sign-in are not covered by any recorded verification; tests use local fixtures.
 - The English README has not been reviewed by a native speaker, and the `docs/` pages it links to are in Chinese only.
 - 2026-12-08: names of the private sibling projects were removed from the current tree: the design specs `docs/superpowers/specs/2026-11-27-themed-motion-design.md` and `2026-11-27-access-design.md` (now labelled 「私有儀表板 A／B／C」, private dashboards A/B/C), `docs/registration-verification.md`, `docs/verify-registration.py` (the admin page now comes from `--admin-path`, default `/settings`), unused fixture fields in `src/web/src/registration/ProfileName.test.tsx`, and the vendored `crates/access-kit` `INTERFACES.md` / `VERIFICATION.md` (`SNAPSHOT.json` regenerated; the four public copies are identical). Older git history still contains the names; it was deliberately not rewritten. Do not add such names back.
