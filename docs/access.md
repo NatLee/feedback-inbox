@@ -34,7 +34,7 @@ OAuth 公開 client 由管理員在原生頁面登記精確 redirect URI，使�
 
 ## 快照
 
-不可變核心：`crates/access-kit`；來源 SHA256 `90c4dc43d5aaf84cc397bbb2415194dea5e4356a5b1b58800794f5628717a008`，schema SHA256 `2136a40464eb605f53101d589b5a22dbb07fac3a66e0105072e0081407a358f3`。`src/api/migrations/0002_access.sql` 加 `0003_access_client_registration.sql` 與核心 schema byte-identical。以 `python crates/access-kit/scripts/snapshot.py --check` 核對。
+不可變核心：`crates/access-kit`；來源 SHA256 `4de76d6495d8b8f8903a94a1a57cc3a839b4038c86637bc83046005b76568db3`，schema SHA256 `2136a40464eb605f53101d589b5a22dbb07fac3a66e0105072e0081407a358f3`。`src/api/migrations/0002_access.sql` 加 `0003_access_client_registration.sql` 與核心 schema byte-identical。以 `python crates/access-kit/scripts/snapshot.py --check` 核對。
 
 ## 使用者註冊與管理員審核
 

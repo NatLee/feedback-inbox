@@ -80,3 +80,23 @@ test("untrusted continuation never reaches provider signup URLs", async () => {
   show("/register?next=https%3A%2F%2Fevil.example%2F");
   expect(await screen.findByRole("link", { name: "使用 Google 註冊" })).toHaveAttribute("href", "/oauth/login/google?intent=register");
 });
+test("registration follows the shared 8 to 200 character rule: 7 is rejected without a request, 8 is sent", async () => {
+  const calls = fakeApi({ ...base,
+    "GET /auth/registration-policy": () => ({ mode: "approval", password_enabled: true, providers: [], setup_required: false }),
+    "POST /auth/register": () => ({ status: "pending", user_id: 2 }),
+  });
+  show();
+  await userEvent.type(await screen.findByLabelText("帳號"), "new.reader");
+  expect(screen.getByText("8 到 200 個字元。")).toBeInTheDocument();
+  await userEvent.type(screen.getByLabelText("密碼"), "a".repeat(7));
+  await userEvent.type(screen.getByLabelText("確認密碼"), "a".repeat(7));
+  await userEvent.click(screen.getByRole("button", { name: "建立帳號" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("密碼需為 8 到 200 個字元");
+  expect(calls.filter(call => call.path === "/auth/register")).toHaveLength(0);
+  await userEvent.type(screen.getByLabelText("密碼"), "a");
+  await userEvent.type(screen.getByLabelText("確認密碼"), "a");
+  await userEvent.click(screen.getByRole("button", { name: "建立帳號" }));
+  expect(await screen.findByRole("heading", { name: "申請已送出，等待審核" })).toBeInTheDocument();
+  expect(calls.filter(call => call.path === "/auth/register")).toHaveLength(1);
+  expect(calls.find(call => call.path === "/auth/register")?.body).toEqual({ username: "new.reader", password: "a".repeat(8) });
+});

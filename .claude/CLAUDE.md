@@ -66,6 +66,7 @@ Run Python with `PYTHONDONTWRITEBYTECODE=1` so no `docs/__pycache__/` is left be
 - Keep accessible names, labels and roles stable; tests and capture scripts select elements by them.
 - The public form (`src/api/src/forms/render.rs`) and its thanks / receipt page (`src/api/src/routes/submit.rs`) are server-rendered with inline CSS and no JavaScript. Keep them that way.
 - Fixed names: product "Feedback Inbox" (sidebar subtitle 「來信工作桌」), binary and Compose service `feedback-inbox`, env prefixes `FI_` and `ACCESS_`, cookie `fi_session`, theme key `fi.theme`, data volume `feedback-inbox-data`, default port 8787.
+- Passwords are 8–200 characters everywhere (owner decision 2026-12-09). The frontend rule and hint live in `src/web/src/lib/passwordRules.ts`; the server checks are `validate_password` in `src/api/src/auth.rs` and `crates/access-kit/src/registration.rs`. Change all three together; the access-kit edit must be the same patch in every public copy.
 - Compatibility that must survive refactors: legacy payload aliases and `extra` shapes in `intake.rs`; immutable published form versions; the marked compatibility mode for sites without allowed origins; the AI and reply invariants listed in `context/architecture.md`.
 - `crates/ai-kit` stays generic: no prompts, domain tables or fixtures. `crates/access-kit` is a vendored snapshot: editing it makes the snapshot check fail.
 - Never run `docker compose down -v` against data you care about; it deletes the SQLite volume.

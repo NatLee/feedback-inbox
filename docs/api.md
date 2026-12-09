@@ -99,7 +99,7 @@ curl -H 'content-type: application/json' \
 | `POST` | `/api/users` | ✓ | `{username, password, role, display_name?, email?}`，`role` 是 `admin` 或 `member` |
 | `PATCH` | `/api/users/<id>` | ✓ | `{display_name?, email?, role?, disabled?, password?}`；不能改自己的角色或停用自己 |
 
-密碼至少 8 個字元，用 Argon2 雜湊。
+密碼為 8 到 200 個字元（以字元計，與自助註冊相同），用 Argon2 雜湊。
 
 ### 網站
 

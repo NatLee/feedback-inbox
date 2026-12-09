@@ -2,7 +2,7 @@ How this repository is verified, the last recorded results, and the tooling quir
 
 # Verification
 
-## Suites and last results (2026-12-07, working tree after the interface polish)
+## Suites and last results (2026-12-09, after the 8–200 password rule)
 
 | Command | Where | Result |
 |---|---|---|
@@ -10,11 +10,13 @@ How this repository is verified, the last recorded results, and the tooling quir
 | `cargo clippy --all-targets -- -D warnings` | `src/api` | pass |
 | `cargo test` | `src/api` | 80 passed (33 unit; integration: access 5, ai_workflow 9, api 16, forms 8, registration 4, replies 5) |
 | `pnpm build` (tsc + vite) | `src/web` | pass |
-| `pnpm test` (vitest) | `src/web` | 16 files, 58 tests passed |
+| `pnpm test` (vitest) | `src/web` | 17 files, 61 tests passed |
 | `python docs/frontend_style_audit.py` | repo root | pass (42 source files) |
 | `bash docs/smoke-test.sh <base-url>` | against a fresh, empty instance | "smoke test ok" |
+| `cargo test --all-features --offline` | `crates/access-kit`, with a temporary copy of `src/api/Cargo.lock` (the crate has no lockfile; delete the copy afterwards) | 33 passed (mcp 4, oauth 5, providers 2, registration 6, review_regressions 6, security 10) |
+| `python3 -B crates/access-kit/scripts/snapshot.py --check` and `scripts/test_snapshot.py` | repo root | pass; 5 tests |
 
-The helper crates have their own tests (`cargo test --manifest-path crates/ai-kit/Cargo.toml`, `cargo test --all-features` in `crates/access-kit`); they were not re-run in the December rounds.
+CI runs only the `src/api` and `src/web` suites. `crates/access-kit` was last tested on 2026-12-09 (row above); `crates/ai-kit` (`cargo test --manifest-path crates/ai-kit/Cargo.toml`) was not re-run in the December rounds.
 
 The smoke test creates the administrator itself, so it only works against an empty database with SMTP unset (it asserts `smtp_configured: false`). It generates a random password per run.
 
@@ -56,8 +58,9 @@ On 2026-12-08 both READMEs had the same 22 headings, the same 52 local links and
 ## How the current documentation images were produced
 
 - 2026-12-08, repository scripts: `screenshot-*` (`capture-screenshots.py`); `access-01-login`, `access-02-credentials`, `access-03-usage`, `access-consent`, `access-mobile-*`, `access-workflow.webm` and `docs/access-qa.json` (`capture-access.py --mock-providers`, with the loopback mock provider and the official MCP SDK probe, so they show linked GitHub / Google accounts).
-- 2026-12-07, repository scripts: `workflow-*`, `feature-motion.webm` (`capture-workflow.py`), `registration-*` (`verify-registration.py`).
-- 2026-12-07, temporary scripts against the real UI: `forms-ai-*` (a copy of `verify-forms-ai.py` with ports in the assigned range, the repository's AI fixture and a Mailpit-compatible local test SMTP server; `docs/forms-ai.md` and `docs/forms-ai-verification.md` say so), `first-login-*` and `access-login-unconfigured.png` (a native instance without provider credentials, the same screen the production image shows).
+- 2026-12-09, repository script: `registration-*` (`verify-registration.py`, after the 8–200 password rule).
+- 2026-12-07, repository scripts: `workflow-*`, `feature-motion.webm` (`capture-workflow.py`).
+- 2026-12-09 (`forms-ai-*`) and 2026-12-07 (the rest), temporary scripts against the real UI: `forms-ai-*` (a copy of `verify-forms-ai.py` with ports in the assigned range, the repository's AI fixture and a Mailpit-compatible local test SMTP server; `docs/forms-ai.md` and `docs/forms-ai-verification.md` say so), `first-login-*` and `access-login-unconfigured.png` (a native instance without provider credentials, the same screen the production image shows).
 - `forms-ai-cover.svg` was redrawn by hand on 2026-12-08 with the current tokens and labels. `cover.svg` is the earlier brand artwork; it never depicted a screen and is kept as is.
 - On 2026-12-08 every image referenced from the READMEs and `docs/` was compared with the current build; the frontend bundle hashes were identical to the build the 2026-12-07 captures came from.
 

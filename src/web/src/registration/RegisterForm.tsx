@@ -4,6 +4,7 @@ import { api } from "../api";
 import { ErrorBanner, Spinner } from "../components/ui";
 import { useApp } from "../context";
 import { continuation, registrationRequest, safeRegistrationNext, type Policy } from "./api";
+import { PASSWORD_ERROR, PASSWORD_HINT, passwordLengthOk } from "../lib/passwordRules";
 import "./registration.css";
 const providerName: Record<string, string> = { google: "Google", github: "GitHub" };
 export function RegistrationLoginLink() {
@@ -35,7 +36,7 @@ export function RegisterForm() {
     if (locked.current) return;
     setError("");
     if (!/^[a-zA-Z0-9._-]{3,64}$/.test(username.trim())) { setError("帳號需為 3 到 64 個英數字或 . _ -"); return; }
-    if ([...password].length < 12 || [...password].length > 256) { setError("密碼需為 12 到 256 個字元"); return; }
+    if (!passwordLengthOk(password)) { setError(PASSWORD_ERROR); return; }
     if ([...displayName.trim()].length > 100) { setError("顯示名稱最多 100 個字元"); return; }
     if (password !== confirmation) { setError("兩次輸入的密碼不一致"); return; }
     locked.current = true;
@@ -66,7 +67,7 @@ export function RegisterForm() {
           <label className="label" htmlFor="register-username">帳號</label><input id="register-username" className="input" autoComplete="username" maxLength={64} value={username} onChange={e => setUsername(e.target.value)} required />
           <p className="hint">3 到 64 個英數字或 . _ -</p>
           <label className="label mt-3" htmlFor="register-display-name">顯示名稱（選填）</label><input id="register-display-name" className="input" autoComplete="nickname" maxLength={100} value={displayName} onChange={e => setDisplayName(e.target.value)} />
-          <label className="label mt-3" htmlFor="register-password">密碼</label><input id="register-password" className="input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required /><p className="hint">12 到 256 個字元。</p>
+          <label className="label mt-3" htmlFor="register-password">密碼</label><input id="register-password" className="input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required /><p className="hint">{PASSWORD_HINT}</p>
           <label className="label mt-3" htmlFor="register-confirmation">確認密碼</label><input id="register-confirmation" className="input" type="password" autoComplete="new-password" value={confirmation} onChange={e => setConfirmation(e.target.value)} required />
           <button className="btn btn-primary mt-5 w-full" disabled={busy || !username.trim() || !password || !confirmation}>{busy && <Spinner />}建立帳號</button>
         </>}

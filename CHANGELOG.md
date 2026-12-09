@@ -10,6 +10,7 @@ Notable changes to Feedback Inbox are documented here using [Keep a Changelog](h
 
 ### Changed
 
+- Self-registration passwords follow the same rule as every other account, 8–200 characters counted as characters (previously 12–256). One frontend rule (`src/web/src/lib/passwordRules.ts`) now drives the checks and the hint 「8 到 200 個字元。」 on registration, first-run setup, account settings and the admin account dialog; the vendored `crates/access-kit` check and its boundary tests changed identically in every public copy (snapshot regenerated), and the registration and first-run screenshots were re-captured.
 - Remove the names of private sibling projects from the current design specs, verification notes and the vendored `crates/access-kit` documentation (snapshot hashes regenerated); `docs/verify-registration.py` now takes the admin page from `--admin-path` (default `/settings`), and a registration test drops fixture fields it never used. Older git history is unchanged.
 - Refresh the interface around one shared set of design tokens: calmer shell, dashboard, inbox, message, site, review, access and registration screens, one primary action per screen, a 13px minimum text size, and tuned light and dark contrast.
 - Restyle the public hosted form and its receipt page, and replace the remaining English rubrics with Traditional Chinese labels.

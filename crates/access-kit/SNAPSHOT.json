@@ -2,7 +2,7 @@
   "files": {
     ".gitignore": "02e7b40893c74a993a139de7b0f85d8cf2eaea57d544effd576920a514872af4",
     "Cargo.toml": "a3c8f4e198002e28ab335a1a9a06333c6371e1d295e6d1d512145bd86a1fcfd4",
-    "INTERFACES.md": "da4c9d004b79b96a2b0e5cfc519daaeaab534540888879a6d2a5b46d2a8da967",
+    "INTERFACES.md": "a5a2f5de5e1ed46855caeb22590ffb59f53c63595c11af25d38ab202757aef78",
     "LICENSE": "3764562eece2b82d4f4ae78c6f2b9700a7878407dcdaf3ea72554b9f6c6dd6af",
     "README.md": "56ff7790ce1e1d8e866abe87cade760da2c96eb5cc629f0f0f07b978329e81b6",
     "VERIFICATION.md": "777e2830c4a5c461bd1c904d1cee6674d16b5c68fc1747238a4b4483a0b91ee9",
@@ -24,13 +24,13 @@
     "src/lib.rs": "cb1aa7b22cb882406c93cfbae6f6ca99492ca5797bf500509da41d5b47788cba",
     "src/mcp.rs": "1d0cf902d23bae365719b7feae20748fed831f90108fb49b9b3f892096e3e9b6",
     "src/providers.rs": "722a7349eb1217ac7556ce9a88ce771227cc04fd6c513ef2cb7ff04eca333ebb",
-    "src/registration.rs": "2e0f3f6b04bf3ca6e83019431bf69d2d4228a0c19b31667c11927d3940b05742",
+    "src/registration.rs": "9c8d9ac87499b7e504ff6437298596111e4a9a1799a3446cd360271027b93669",
     "src/tokens.rs": "ee0b764e773a5316f223541260f23912fc345de97095288533ba36c791b3d273",
     "src/types.rs": "67094a1afb386b0e3c813024d065500642f76b58dd2b9e672eea748874c128e6",
     "tests/mcp.rs": "319eda5df4da1d2917cb852f5bfcb70b51b955adc30c30c3e56da103eb312ac3",
     "tests/oauth.rs": "1aa65428a14064f8e367f8493b7c171d7738ac589fea04595f82d8beae71ab54",
     "tests/providers.rs": "fba6fb9e5c21a89dbe3ea99b499de5d8620be0f694ef60cb3a7086deeaca5c46",
-    "tests/registration.rs": "25f0ac4ae2d5b9cd31155fb11704aad120abdec395a9000934b2f426cdeb0636",
+    "tests/registration.rs": "08487d6166f3be9d586f08e71d29aa04c4c978078c59e9aad496721716b87368",
     "tests/review_regressions.rs": "4afa65b925a5d0ad27f561028bd734b6f570bc832cae9f5a296664cb3d261cf3",
     "tests/security.rs": "4543d084fe9b37656b8c36d59dffa24355807e3f0091a3dc10815a609966c49c",
     "tests/support/mock_provider.rs": "4990c36b1fe65b2538294c15370ba2e7e18378ff3b217e4aeec602c7d003e8ef",
@@ -39,6 +39,6 @@
   "package": "access-kit",
   "schema_sha256": "2136a40464eb605f53101d589b5a22dbb07fac3a66e0105072e0081407a358f3",
   "schema_version": 3,
-  "source_sha256": "90c4dc43d5aaf84cc397bbb2415194dea5e4356a5b1b58800794f5628717a008",
+  "source_sha256": "4de76d6495d8b8f8903a94a1a57cc3a839b4038c86637bc83046005b76568db3",
   "version": "0.1.0"
 }

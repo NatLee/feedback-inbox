@@ -193,6 +193,53 @@ async fn dbhost() -> (sqlx::SqlitePool, std::sync::Arc<DatabaseHost>) {
     (db, h)
 }
 #[tokio::test]
+async fn registration_password_length_is_8_to_200_characters() {
+    let (db, host) = dbhost().await;
+    let kit = AccessKit::new(
+        db.clone(),
+        AccessConfig::for_origin("http://127.0.0.1:9999").unwrap(),
+        host,
+    )
+    .await
+    .unwrap();
+    let app = kit.router();
+    req(
+        &app,
+        "PATCH",
+        "/api/auth/registration-policy",
+        "session=owner",
+        json!({"mode":"open"}),
+    )
+    .await;
+    // Counted in characters, not bytes: the 200-character case is 600 bytes of UTF-8.
+    for (username, password, expected) in [
+        ("seven", "a".repeat(7), StatusCode::BAD_REQUEST),
+        ("eight", "a".repeat(8), StatusCode::CREATED),
+        ("two-hundred", "密".repeat(200), StatusCode::CREATED),
+        ("two-hundred-one", "密".repeat(201), StatusCode::BAD_REQUEST),
+    ] {
+        let (s, v, _) = req(
+            &app,
+            "POST",
+            "/api/auth/register",
+            "",
+            json!({"username":username,"password":password}),
+        )
+        .await;
+        assert_eq!(s, expected, "{username}: {v}");
+        if expected == StatusCode::BAD_REQUEST {
+            assert_eq!(v["code"], "invalid_password");
+        }
+    }
+    let created: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM users WHERE username IN ('eight','two-hundred')")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    assert_eq!(created, 2);
+}
+
+#[tokio::test]
 async fn account_cap_rejects_atomically_and_last_identity_requires_password() {
     let (db, host) = dbhost().await;
     let kit = AccessKit::new(

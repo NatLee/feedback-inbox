@@ -198,10 +198,11 @@ async fn register(
             "Username must contain 3 to 64 ASCII letters, digits, _, . or -",
         ));
     }
-    if !(12..=256).contains(&body.password.chars().count()) {
+    // 8–200 characters (owner decision 2026-12-09): the same rule as host-managed accounts.
+    if !(8..=200).contains(&body.password.chars().count()) {
         return Err(AccessError::bad(
             "invalid_password",
-            "Password must contain 12 to 256 characters",
+            "Password must contain 8 to 200 characters",
         ));
     }
     let display = body
