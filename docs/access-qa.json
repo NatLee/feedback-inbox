@@ -1,12 +1,12 @@
 {
-  "core_source_sha256": "950710417855acd38c245c50c1facb6e456b45df9c6be2c6fb804f1f7a47082a",
-  "core_schema_sha256": "5a6dfc0ee83c70fce2cb884cbd1541f5ab8e49487cea76ae009a86f10fc26157",
+  "core_source_sha256": "90c4dc43d5aaf84cc397bbb2415194dea5e4356a5b1b58800794f5628717a008",
+  "core_schema_sha256": "2136a40464eb605f53101d589b5a22dbb07fac3a66e0105072e0081407a358f3",
   "demo_data": true,
   "mock_providers": true,
   "operation": "get_feedback_stats",
   "api_success_delta": 2,
   "mcp_success_delta": 1,
-  "credential_id": "98_I2omMQT3b0fji5hzRPZEK7xQwy8TyAlSowD9Xqz8",
+  "credential_id": "NbQaKyCzynpJnnECtBMed_za37UclTtQ9cxdFiGn3H0",
   "revocation_denied": true,
   "mock_checks": [
     "unbound identity cannot create an account",

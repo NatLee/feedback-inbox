@@ -50,7 +50,7 @@ async def main(args):
   def do_GET(self):
    self.send_response(200);self.send_header('content-type','text/html');self.end_headers();self.wfile.write(b'<title>Local demo callback</title><p>Local test client callback received.</p>')
   def log_message(self,*_args):pass
- callback_server=ThreadingHTTPServer(('127.0.0.1',0),Callback);threading.Thread(target=callback_server.serve_forever,daemon=True).start()
+ callback_server=ThreadingHTTPServer(('127.0.0.1',args.callback_port),Callback);threading.Thread(target=callback_server.serve_forever,daemon=True).start()
  video_dir=tempfile.TemporaryDirectory(prefix='inbox-cdp-access-video-')
  errors=[];requests=[];checks=[];mock_checks=[]
  async with async_playwright() as pw:
@@ -180,4 +180,4 @@ async def main(args):
  (ROOT/'docs/access-qa.json').write_text(json.dumps(result,ensure_ascii=False,indent=2)+'\n')
  print('PASS: actual UI/key/API/audit/revocation; native mock provider/consent checks='+str(len(mock_checks))+'; four themed viewport checks; no secrets captured')
 if __name__=='__main__':
- p=argparse.ArgumentParser(description=__doc__);p.add_argument('--url',required=True);p.add_argument('--username',default='demo');p.add_argument('--channel',default='chrome');p.add_argument('--mock-providers',action='store_true');asyncio.run(main(p.parse_args()))
+ p=argparse.ArgumentParser(description=__doc__);p.add_argument('--url',required=True);p.add_argument('--username',default='demo');p.add_argument('--channel',default='chrome');p.add_argument('--mock-providers',action='store_true');p.add_argument('--callback-port',type=int,default=0,help='Loopback port for the test OAuth client callback; 0 picks any free port');asyncio.run(main(p.parse_args()))
