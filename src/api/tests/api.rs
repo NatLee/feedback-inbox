@@ -25,6 +25,16 @@ struct TestApp {
 #[derive(Clone)]
 struct Session(String);
 
+#[tokio::test]
+async fn uninitialized_access_kit_blocks_requests() -> anyhow::Result<()> {
+    let t = TestApp::new().await;
+    let state = feedback_inbox::Inner::new(t.state.db.clone(), t.state.config.clone())?;
+    let request = Request::builder().uri("/api/sites").body(Body::empty())?;
+    let response = app(AppState::new(state)).oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+    Ok(())
+}
+
 impl TestApp {
     async fn new() -> Self {
         Self::with_rate_limit(0).await

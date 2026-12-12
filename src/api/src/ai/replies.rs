@@ -165,7 +165,9 @@ pub async fn save(
         json!({"revision":revision}),
     )
     .await?;
-    let result = draft(&mut tx, feedback).await?.unwrap();
+    let result = draft(&mut tx, feedback)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
     tx.commit().await?;
     Ok(result)
 }
@@ -185,7 +187,7 @@ async fn insert_draft(
         &body.body,
         &body.knowledge_ids,
     );
-    sqlx::query("INSERT INTO reply_drafts(feedback_id,revision,origin,run_id,recipient,subject,body,content_hash,knowledge_ids_json,source_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(source.id).bind(revision).bind(origin).bind(run).bind(&body.recipient).bind(&body.subject).bind(&body.body).bind(hash).bind(serde_json::to_string(&body.knowledge_ids)?).bind(analysis::source_hash(source)).bind(actor).bind(db::now()).execute(tx).await?;
+    sqlx::query("INSERT INTO reply_drafts(feedback_id,revision,origin,run_id,recipient,subject,body,content_hash,knowledge_ids_json,source_hash,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)").bind(source.id).bind(revision).bind(origin).bind(run).bind(&body.recipient).bind(&body.subject).bind(&body.body).bind(hash).bind(serde_json::to_string(&body.knowledge_ids)?).bind(analysis::source_hash(source)?).bind(actor).bind(db::now()).execute(tx).await?;
     Ok(())
 }
 /// Analysis may propose a first draft; it never overwrites an existing human review.
@@ -267,7 +269,7 @@ pub async fn approve(
         return Err(AppError::conflict("草稿已更新或已處理，請重新檢查"));
     }
     validate_content(&d.recipient, &d.subject, &d.body)?;
-    if source.is_test || source.status == "spam" || d.source_hash != analysis::source_hash(&source)
+    if source.is_test || source.status == "spam" || d.source_hash != analysis::source_hash(&source)?
     {
         return Err(AppError::conflict("來源訊息已變更，請重新儲存與審核草稿"));
     }
@@ -350,7 +352,9 @@ pub async fn reject(
         json!({"revision":revision}),
     )
     .await?;
-    let result = draft(&mut tx, feedback).await?.unwrap();
+    let result = draft(&mut tx, feedback)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)?;
     tx.commit().await?;
     Ok(result)
 }
@@ -456,7 +460,7 @@ async fn recheck(tx: &mut sqlx::SqliteConnection, state: &AppState, o: &Outbound
     if !active
         || source.is_test
         || source.status == "spam"
-        || analysis::source_hash(&source) != o.source_hash
+        || analysis::source_hash(&source)? != o.source_hash
     {
         return Err(AppError::conflict("網站或來源訊息已變更"));
     }
@@ -509,12 +513,15 @@ pub async fn execute(state: &AppState, claim: &jobs::Claim) -> AppResult<()> {
     if o.state != "queued" {
         return Err(AppError::conflict("寄送已開始或停止"));
     }
-    if state.mailer.is_none() || recheck(&mut tx, state, &o).await.is_err() {
-        sqlx::query("UPDATE outbound_replies SET state='cancelled',error_code='authority_policy_or_source_changed' WHERE id=? AND state='queued'").bind(id).execute(&mut *tx).await?;
-        sqlx::query("UPDATE workflow_jobs SET state='cancelled',token=NULL,lease_until=NULL WHERE id=? AND token=?").bind(claim.id).bind(&claim.token).execute(&mut *tx).await?;
-        tx.commit().await?;
-        return Ok(());
-    }
+    let mailer = match state.mailer.as_ref() {
+        Some(mailer) if recheck(&mut tx, state, &o).await.is_ok() => mailer,
+        _ => {
+            sqlx::query("UPDATE outbound_replies SET state='cancelled',error_code='authority_policy_or_source_changed' WHERE id=? AND state='queued'").bind(id).execute(&mut *tx).await?;
+            sqlx::query("UPDATE workflow_jobs SET state='cancelled',token=NULL,lease_until=NULL WHERE id=? AND token=?").bind(claim.id).bind(&claim.token).execute(&mut *tx).await?;
+            tx.commit().await?;
+            return Ok(());
+        }
+    };
     // The same write lock serializes pause/edit/cancel with the transmission boundary.
     sqlx::query("UPDATE outbound_replies SET state='sending' WHERE id=? AND state='queued'")
         .bind(id)
@@ -531,12 +538,7 @@ pub async fn execute(state: &AppState, claim: &jobs::Claim) -> AppResult<()> {
     )
     .await?;
     tx.commit().await?;
-    let outcome = state
-        .mailer
-        .as_ref()
-        .expect("mailer checked")
-        .send_reply(&o)
-        .await;
+    let outcome = mailer.send_reply(&o).await;
     let (status, code, retry) = match outcome {
         crate::notify::ReplyOutcome::Accepted => ("sent", None, false),
         crate::notify::ReplyOutcome::RejectedTransient => (

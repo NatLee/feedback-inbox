@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::Mutex,
+    sync::{Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -31,7 +31,7 @@ impl RateLimiter {
         if self.limit == 0 {
             return true;
         }
-        let mut hits = self.hits.lock().unwrap();
+        let mut hits = self.hits.lock().unwrap_or_else(PoisonError::into_inner);
         // 太多不同的來源時，先把過期的清掉，避免被灌爆
         if hits.len() > 10_000 {
             hits.retain(|_, times| {
@@ -63,6 +63,19 @@ mod tests {
         assert!(!limiter.allow_at("a", start));
         assert!(limiter.allow_at("b", start), "別的來源不受影響");
         assert!(limiter.allow_at("a", start + Duration::from_secs(61)));
+    }
+
+    #[test]
+    fn poisoned_lock_preserves_the_rate_limit() {
+        let limiter = RateLimiter::new(1, Duration::from_secs(60));
+        assert!(limiter.allow("a"));
+        let failed = std::panic::catch_unwind(|| {
+            let _guard = limiter.hits.lock().unwrap_or_else(PoisonError::into_inner);
+            panic!("simulate a failed request while holding the lock");
+        });
+        assert!(failed.is_err());
+        assert!(!limiter.allow("a"));
+        assert!(limiter.allow("b"));
     }
 
     #[test]
