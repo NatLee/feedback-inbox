@@ -8,9 +8,11 @@ use crate::{
     state::AppState,
     workflow_audit,
 };
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::FromRow;
+use std::sync::LazyLock;
 #[derive(FromRow, Serialize)]
 pub struct Source {
     pub id: i64,
@@ -36,8 +38,8 @@ pub async fn source(tx: &mut sqlx::SqliteConnection, id: i64) -> AppResult<Sourc
         .await?
         .ok_or_else(|| AppError::not_found("找不到訊息"))
 }
-pub fn source_hash(source: &Source) -> String {
-    auth::sha256_hex(&serde_json::to_string(source).expect("source serialization"))
+pub fn source_hash(source: &Source) -> AppResult<String> {
+    Ok(auth::sha256_hex(&serde_json::to_string(source)?))
 }
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -97,7 +99,7 @@ pub struct Run {
     pub knowledge_ids_json: String,
     pub state: String,
 }
-pub fn redact(text: &str, known: &[(&str, &str)]) -> String {
+pub fn redact(text: &str, known: &[(&str, &str)]) -> AppResult<String> {
     let mut result = text.to_owned();
     let mut known = known.to_vec();
     known.sort_by_key(|(value, _)| std::cmp::Reverse(value.len()));
@@ -106,18 +108,16 @@ pub fn redact(text: &str, known: &[(&str, &str)]) -> String {
             result = result.replace(value, &format!("[{kind}]"));
         }
     }
-    static EMAIL: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    static PHONE: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
-    result = EMAIL
-        .get_or_init(|| {
-            regex::Regex::new(r"(?i)[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}").unwrap()
-        })
-        .replace_all(&result, "[EMAIL]")
-        .into_owned();
-    PHONE
-        .get_or_init(|| regex::Regex::new(r"(?:\+?[0-9][0-9 ()-]{7,}[0-9])").unwrap())
-        .replace_all(&result, "[PHONE]")
-        .into_owned()
+    // 若遮蔽規則有誤，停止分析，不能把未遮蔽的內容送給供應商。
+    static PATTERNS: LazyLock<Result<(Regex, Regex), regex::Error>> = LazyLock::new(|| {
+        Ok((
+            Regex::new(r"(?i)[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}")?,
+            Regex::new(r"(?:\+?[0-9][0-9 ()-]{7,}[0-9])")?,
+        ))
+    });
+    let (email, phone) = PATTERNS.as_ref().map_err(Clone::clone)?;
+    let result = email.replace_all(&result, "[EMAIL]");
+    Ok(phone.replace_all(&result, "[PHONE]").into_owned())
 }
 pub async fn prepare(
     tx: &mut sqlx::SqliteConnection,
@@ -188,7 +188,7 @@ pub async fn prepare(
         fields.push(InputField {
             field_id: field.id.clone(),
             label: field.label.clone(),
-            text: redact(&value, &known),
+            text: redact(&value, &known)?,
         });
     }
     if fields.is_empty() {
@@ -296,7 +296,7 @@ pub async fn enqueue(
         .iter()
         .filter_map(|k| k["id"].as_i64())
         .collect();
-    let id=sqlx::query("INSERT INTO ai_runs(feedback_id,site_id,actor_id,provider_id,provider_revision,policy_revision,source_hash,input_json,input_hash,knowledge_ids_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(feedback).bind(source.site_id).bind(actor).bind(provider.id).bind(provider.revision).bind(settings.revision).bind(source_hash(&source)).bind(&data).bind(auth::sha256_hex(&data)).bind(serde_json::to_string(&knowledge)?).bind(db::now()).execute(&mut *tx).await?.last_insert_rowid();
+    let id=sqlx::query("INSERT INTO ai_runs(feedback_id,site_id,actor_id,provider_id,provider_revision,policy_revision,source_hash,input_json,input_hash,knowledge_ids_json,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)").bind(feedback).bind(source.site_id).bind(actor).bind(provider.id).bind(provider.revision).bind(settings.revision).bind(source_hash(&source)?).bind(&data).bind(auth::sha256_hex(&data)).bind(serde_json::to_string(&knowledge)?).bind(db::now()).execute(&mut *tx).await?.last_insert_rowid();
     let job = jobs::enqueue(
         tx,
         source.site_id,
@@ -350,7 +350,7 @@ pub async fn recheck(
         return Err(AppError::conflict("網站已停用"));
     }
     let source = source(tx, run.feedback_id).await?;
-    if source_hash(&source) != run.source_hash || source.is_test || source.status == "spam" {
+    if source_hash(&source)? != run.source_hash || source.is_test || source.status == "spam" {
         return Err(AppError::conflict("來源訊息已變更"));
     }
     let current_input = prepare(tx, &source, &settings).await?;
@@ -443,10 +443,9 @@ pub async fn execute(state: &AppState, claim: &jobs::Claim) -> AppResult<()> {
     }
     match result {
         Err(error) => {
-            let code = serde_json::to_value(error.kind)?
-                .as_str()
-                .unwrap()
-                .to_owned();
+            let Value::String(code) = serde_json::to_value(error.kind)? else {
+                return Err(anyhow::anyhow!("AI error kind must be a string").into());
+            };
             let retry = matches!(
                 error.kind,
                 ai_kit::AiErrorKind::RateLimited
@@ -511,6 +510,17 @@ pub async fn execute(state: &AppState, claim: &jobs::Claim) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacts_known_and_unlisted_contact_details() -> AppResult<()> {
+        let text = redact(
+            "王先生 amy@example.org +886-912-345-678",
+            &[("王先生", "NAME")],
+        )?;
+        assert_eq!(text, "[NAME] [EMAIL] [PHONE]");
+        Ok(())
+    }
+
     #[test]
     fn evidence_uses_unicode_scalars_and_drafts_require_known_approved_sources() {
         let input = Input {

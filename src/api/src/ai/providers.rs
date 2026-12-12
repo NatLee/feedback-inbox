@@ -122,10 +122,9 @@ pub async fn save(
         return Err(AppError::bad("名稱或模型格式不符"));
     }
     let url = destination(state, body.kind, &body.base_url)?;
-    let kind = serde_json::to_value(body.kind)?
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let serde_json::Value::String(kind) = serde_json::to_value(body.kind)? else {
+        return Err(anyhow::anyhow!("AI provider kind must be a string").into());
+    };
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     super::authority(&mut tx, actor, None, true).await?;
     let id = if let Some(id) = id {

@@ -64,7 +64,7 @@ pub async fn overview(
     }
     let today = (now + Duration::minutes(tz_offset)).date_naive();
     let first_day = today - Duration::days(DAYS - 1);
-    let since = first_day.and_hms_opt(0, 0, 0).unwrap().and_utc() - Duration::minutes(tz_offset);
+    let since = first_day.and_time(chrono::NaiveTime::MIN).and_utc() - Duration::minutes(tz_offset);
     let mut qb = QueryBuilder::new("SELECT strftime('%Y-%m-%d', datetime(f.created_at, ");
     qb.push_bind(format!("{tz_offset:+} minutes"))
         .push(")) AS day, COUNT(*) FROM feedback f WHERE f.status != 'spam' AND f.created_at >= ")

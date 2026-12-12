@@ -406,7 +406,7 @@ pub async fn evaluate(
             provider_revision: run.provider_revision,
             rule: rule.id,
             template: rule.template_id,
-            source_hash: analysis::source_hash(&source),
+            source_hash: analysis::source_hash(&source)?,
             recipient: source.email,
             subject,
             body,

@@ -6,7 +6,7 @@
 
 use std::{
     collections::HashMap,
-    sync::Mutex,
+    sync::{Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant},
 };
 
@@ -60,8 +60,13 @@ pub struct LoginLimiter {
 }
 
 impl LoginLimiter {
+    // 鎖中毒時保留已記錄的失敗次數，避免重置登入限制。
+    fn failures(&self) -> MutexGuard<'_, HashMap<String, (u32, Instant)>> {
+        self.failures.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     pub fn check(&self, username: &str) -> AppResult<()> {
-        let mut map = self.failures.lock().unwrap();
+        let mut map = self.failures();
         match map.get(username) {
             Some((_, since)) if since.elapsed() > LOCK_WINDOW => {
                 map.remove(username);
@@ -75,7 +80,7 @@ impl LoginLimiter {
     }
 
     pub fn record_failure(&self, username: &str) {
-        let mut map = self.failures.lock().unwrap();
+        let mut map = self.failures();
         // 不存在的帳號也會被記下來；太多時整個清掉，避免被灌爆
         if map.len() > 10_000 {
             map.clear();
@@ -83,11 +88,11 @@ impl LoginLimiter {
         let entry = map
             .entry(username.to_owned())
             .or_insert((0, Instant::now()));
-        entry.0 += 1;
+        entry.0 = entry.0.saturating_add(1);
     }
 
     pub fn clear(&self, username: &str) {
-        self.failures.lock().unwrap().remove(username);
+        self.failures().remove(username);
     }
 }
 
@@ -479,6 +484,23 @@ mod tests {
         assert_eq!(clean_email(" amy@example.com ").unwrap(), "amy@example.com");
         assert_eq!(clean_email("").unwrap(), "");
         assert!(clean_email("amy").is_err());
+    }
+
+    #[test]
+    fn limiter_keeps_failures_after_a_poisoned_lock() {
+        let limiter = LoginLimiter::default();
+        for _ in 1..MAX_FAILURES {
+            limiter.record_failure("amy");
+        }
+        let failed = std::panic::catch_unwind(|| {
+            let _guard = limiter.failures();
+            panic!("simulate a failed request while holding the lock");
+        });
+        assert!(failed.is_err());
+        limiter.record_failure("amy");
+        assert!(limiter.check("amy").is_err());
+        limiter.clear("amy");
+        assert!(limiter.check("amy").is_ok());
     }
 
     #[test]
