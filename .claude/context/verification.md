@@ -44,16 +44,18 @@ Quirks met on the development machine:
 - Building what `capture-access.py` needs, offline and without debug info (`CARGO_PROFILE_DEV_DEBUG=0`): in `src/api`, `cargo build --offline --locked --features access-kit/test-support --bin feedback-inbox --example access_probe` (the probe is `src/api/examples/access_probe.rs`, using the official Rust MCP SDK); in `crates/access-kit`, `cargo build --offline --features test-support --example mock_provider`, then run it as `mock_provider 127.0.0.1:<port>`. `crates/access-kit` has no lockfile: copy `src/api/Cargo.lock` in for the build, point `CARGO_TARGET_DIR` at `src/api/target` to reuse compiled crates, and delete the copied lockfile afterwards. Copy the binaries out and `cargo clean` before capturing.
 - Start throwaway instances with `FI_BIND`, `FI_DATA_DIR`, `FI_STATIC_DIR` (the built `src/web/dist`), matching `FI_PUBLIC_URL` / `ACCESS_PUBLIC_URL`, a raised `FI_RATE_LIMIT`, and throwaway `FI_AI_SECRET_KEY` and `FI_DEMO_PASSWORD` values; seed with `feedback-inbox demo`. Never point a script at a database holding real data.
 
-## README checks
+## README and docs checks
 
-The two READMEs must stay structurally identical. After editing either, compare their image lists and confirm every local path exists:
+The two READMEs, and each bilingual page under `docs/`, must stay structurally identical. After editing either README, compare their image lists and confirm every local path exists:
 
 ```bash
 diff <(grep -o 'docs/images/[A-Za-z0-9._-]*' README.md) <(grep -o 'docs/images/[A-Za-z0-9._-]*' README.zh_tw.md)
 grep -oh 'docs/[A-Za-z0-9._/-]*' README.md README.zh_tw.md | sort -u | while read -r p; do [ -e "$p" ] || echo "missing: $p"; done
 ```
 
-On 2026-12-08 both READMEs had the same 22 headings, the same 52 local links and images in the same order, identical environment-variable tables, and no missing paths.
+The README gallery uses 1200x750 WebP crops in `docs/images/gallery/`, each linking to its full-size PNG. After re-capturing a screenshot, redo its crop, for example `magick screenshot-inbox-light.png -crop 1440x900+0+0 +repage -resize 1200x750 -quality 82 gallery/inbox.webp` (`ai-suggestion.webp` is `850x531+262+664` of `forms-ai-detail.png`).
+
+On 2026-12-08, before the README was split into `docs/`, both READMEs had the same 22 headings, the same 52 local links and images in the same order, identical environment-variable tables, and no missing paths.
 
 ## How the current documentation images were produced
 

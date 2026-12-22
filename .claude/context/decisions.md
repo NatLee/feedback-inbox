@@ -30,9 +30,9 @@ Dates are when the decision was recorded; "owner" means the repository owner ask
 ## Documentation (2026-12-08, owner)
 
 - The README is bilingual: `README.md` in English, `README.zh_tw.md` in Traditional Chinese, same structure, images and commands, each linking to the other. Change both together.
-- The README leads with a screen-by-screen tour before setup. UI labels in the English README stay in Chinese with an English gloss.
+- The README is a short introduction: what it does, a six-picture gallery, quick start and a documentation table (2026-12-22, replaces the screen-by-screen tour, which is now `docs/tour.md`). Details live in `docs/tour.md`, `configuration.md`, `accounts.md` and `development.md`, each with a `.zh_tw.md` twin. UI labels in the English pages stay in Chinese with an English gloss.
 - `CHANGELOG.md` follows Keep a Changelog, in English; user-visible changes get an `[Unreleased]` entry.
-- Verification write-ups under `docs/` are records of their time and are not rewritten when the UI changes; the README says so.
+- Verification write-ups under `docs/` are records of their time and are not rewritten when the UI changes; `docs/development.md` says so.
 
 ## Tooling
 

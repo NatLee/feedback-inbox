@@ -13,7 +13,7 @@ Feedback Inbox is the backend and team inbox for website contact forms. A site p
 - `crates/access-kit`: vendored, hash-checked access core (API keys, OAuth, MCP, provider binding, registration). Read its `INTERFACES.md` before touching the adapter.
 - `crates/ai-kit`: public, generic AI provider transport (OpenAI, Anthropic, Ollama).
 - `deploy/` nginx configs; `Dockerfile` (targets `runtime`, `frontend`, `standalone`); `docker-compose.yml`.
-- `docs/`: `api.md`, `access.md`, `forms-ai.md`, `nginx-deployment.md`, dated verification records, capture/verify scripts, `images/` (README screenshots), `fixtures/` (local AI provider fixture).
+- `docs/`: `tour.md`, `configuration.md`, `accounts.md`, `development.md` (each with a `.zh_tw.md` twin; everything the README used to spell out), `api.md`, `access.md`, `forms-ai.md`, `nginx-deployment.md`, dated verification records, capture/verify scripts, `images/` (screenshots; `images/gallery/` holds the README's 1200x750 crops), `fixtures/` (local AI provider fixture).
 - `.cargo/config.toml`: turns incremental compilation off for every crate in the repo.
 
 ## Commands
@@ -42,7 +42,7 @@ docker compose up -d --build                          # nginx + API on http://12
 
 To run the backend as one self-contained instance (what the smoke test and capture scripts expect), build the frontend first and set, by name: `FI_BIND`, `FI_DATA_DIR`, `FI_STATIC_DIR` (the absolute path of `src/web/dist`; the default is relative to the working directory), `FI_PUBLIC_URL` and `ACCESS_PUBLIC_URL` (identical), a raised `FI_RATE_LIMIT`, and throwaway `FI_AI_SECRET_KEY` / `FI_DEMO_PASSWORD`. Use a new data directory and never a database holding real data.
 
-Re-capturing README screenshots (details, ports and quirks in `context/verification.md`):
+Re-capturing the screenshots (details, ports and quirks in `context/verification.md`):
 
 - `docs/capture-screenshots.py`: `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME`; browser via `PLAYWRIGHT_CHROMIUM_EXECUTABLE` or `PLAYWRIGHT_CHANNEL`.
 - `docs/capture-workflow.py`: the same, plus `DEMO_DATABASE_PATH`; video needs ffmpeg.
@@ -57,7 +57,7 @@ Run Python with `PYTHONDONTWRITEBYTECODE=1` so no `docs/__pycache__/` is left be
 - Reply to the owner in Traditional Chinese. UI text is Traditional Chinese.
 - No secrets, tokens or real customer names or data, anywhere (code, docs, screenshots, fixtures). Demo data is synthetic and uses example domains. Scripts take credentials from environment variables; never commit `.env` or a database.
 - This repository is going public. Do not name the original company, its customers or products, or the legacy project, and do not copy legacy code. `context/legacy-origin.md` describes the origin neutrally; keep it that way.
-- The README is bilingual: `README.md` (English) and `README.zh_tw.md` (Traditional Chinese) have the same structure, screenshots and commands, and change together. UI labels in the English file stay in Chinese with an English gloss. Check image paths afterwards (commands in `context/verification.md`).
+- The README is bilingual: `README.md` (English) and `README.zh_tw.md` (Traditional Chinese) have the same structure, screenshots and commands, and change together. The README stays a short introduction; details go to the bilingual pages under `docs/`. UI labels in the English file stay in Chinese with an English gloss. Check image paths afterwards (commands in `context/verification.md`).
 - User-visible changes get a line under `## [Unreleased]` in `CHANGELOG.md` (Keep a Changelog, English).
 - Do not weaken, skip or delete tests to make them pass.
 - Rust incremental compilation is off (`[build] incremental = false` in `.cargo/config.toml`) because incremental caches under `target/` filled the disk on the owner's machine. Do not override it with `CARGO_INCREMENTAL=1`. Run `cargo clean` (in `src/api`, and in `crates/*` if you built them) when you finish a work session.
