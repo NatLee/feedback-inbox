@@ -100,7 +100,7 @@ Next: [connecting your own form](docs/configuration.md#quick-start), [notificati
 | [API and webhooks](docs/api.md) | Request and payload formats |
 | [Changelog](CHANGELOG.md) | What changed between versions |
 
-The forms and AI, access, nginx and API pages are written in Traditional Chinese.
+The forms and AI, access and API pages are written in Traditional Chinese.
 
 ## License
 

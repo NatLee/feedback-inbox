@@ -146,6 +146,21 @@ mod tests {
         );
     }
     #[test]
+    fn counts_survive_a_poisoned_lock() {
+        let counters = Counters::new(PERIOD, 8);
+        let now = Instant::now();
+        assert!(counters.hit(now, &[("n", "x", 2)]));
+        let failed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _held = counters.lock();
+            panic!("a request failed while holding the lock");
+        }));
+        assert!(failed.is_err());
+        assert!(counters.hit(now, &[("n", "x", 2)]));
+        assert!(!counters.hit(now, &[("n", "x", 2)]), "still limited");
+        counters.clear("n", "x");
+        assert!(counters.hit(now, &[("n", "x", 2)]));
+    }
+    #[test]
     fn release_ignores_a_window_that_started_later() {
         let counters = Counters::new(PERIOD, 8);
         let start = Instant::now();

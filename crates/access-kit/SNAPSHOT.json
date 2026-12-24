@@ -23,7 +23,7 @@
     "src/error.rs": "f4d2623a3b6612cbfe3373a585cc8625a45d6f7655d3a81911c5ebf3bf0ce2cd",
     "src/http.rs": "d74e39655c54a62a14a17a2df22f3ce926fc2dbf2c91060de173932371432336",
     "src/lib.rs": "aeb12968093535cd8df08cd6253667fe64fc870d4022df22eeba7596fb372dc3",
-    "src/limits.rs": "e41da6588253703556b206da4673ec786c121f4d9076eb715c33f02f5e47bdbe",
+    "src/limits.rs": "b465ad2308ccf78e0b0e1504f3250bdc25cd2ee119f0bd1aad2ef94100082635",
     "src/mcp.rs": "40613a53f2993dda99c01b409a4e654bb410d9ad95c1863ff41ab85305a1fddc",
     "src/password.rs": "9f606e6835c6005a1e8b1e38ef89ef3bdb9647c50ca50a2b8ed4dc42be72365f",
     "src/providers.rs": "92295e573a4b3748ccedacb68887c389ad22d287fb0ea213764b40163115e0bf",
@@ -43,6 +43,6 @@
   "package": "access-kit",
   "schema_sha256": "2136a40464eb605f53101d589b5a22dbb07fac3a66e0105072e0081407a358f3",
   "schema_version": 3,
-  "source_sha256": "064bc54bf60d19f0a32cb1093d0e2bb0e63499e793898a09389f4ddc783d0cc5",
+  "source_sha256": "78c11e6cf0204eb41497ed781936d51056fe056a3d2ed3ba5a0268091398baad",
   "version": "0.1.0"
 }
