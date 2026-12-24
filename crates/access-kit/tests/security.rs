@@ -562,3 +562,98 @@ async fn invalid_registries_are_startup_errors() {
         .is_err());
     }
 }
+
+#[tokio::test]
+async fn mutable_operations_need_explicit_host_scope_opt_in_and_separate_credentials() {
+    let db = support::database().await;
+    let host = support::TestHost::new();
+    host.variant.store(5, Ordering::SeqCst);
+    assert!(AccessKit::new(
+        db.clone(),
+        AccessConfig::for_origin("http://127.0.0.1:9999").unwrap(),
+        host.clone()
+    )
+    .await
+    .is_err());
+    assert!(AccessKit::new(
+        db.clone(),
+        AccessConfig::for_origin("http://127.0.0.1:9999")
+            .unwrap()
+            .with_mutating_scopes(&["people:write"])
+            .unwrap(),
+        host.clone()
+    )
+    .await
+    .is_err());
+    let kit = AccessKit::new(
+        db,
+        AccessConfig::for_origin("http://127.0.0.1:9999")
+            .unwrap()
+            .with_mutating_scopes(&["reports:generate"])
+            .unwrap(),
+        host.clone(),
+    )
+    .await
+    .unwrap();
+    let app = kit.router();
+    let (_, read) = request(
+        app.clone(),
+        "POST",
+        "/api/access/credentials",
+        None,
+        true,
+        json!({"name":"read","scopes":["reports:read"],"audiences":["api"]}),
+    )
+    .await;
+    let read = read["token"].as_str().unwrap();
+    assert_eq!(
+        request(
+            app.clone(),
+            "POST",
+            "/api/v1/generate_report",
+            Some(read),
+            false,
+            json!({})
+        )
+        .await
+        .0,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(host.calls.load(Ordering::SeqCst), 0);
+    let (_, write) = request(
+        app.clone(),
+        "POST",
+        "/api/access/credentials",
+        None,
+        true,
+        json!({"name":"generate","scopes":["reports:generate"],"audiences":["api"]}),
+    )
+    .await;
+    let write = write["token"].as_str().unwrap();
+    assert_eq!(
+        request(
+            app.clone(),
+            "POST",
+            "/api/v1/generate_report",
+            Some(write),
+            false,
+            json!({})
+        )
+        .await
+        .0,
+        StatusCode::OK
+    );
+    let (_, usage) = request(
+        app,
+        "GET",
+        "/api/access/usage?transport=api",
+        None,
+        true,
+        Value::Null,
+    )
+    .await;
+    assert_eq!(usage["totals"]["attempts"], 2);
+    assert_eq!(usage["totals"]["successes"], 1);
+    assert_eq!(usage["totals"]["failures"], 1);
+    assert_eq!(host.calls.load(Ordering::SeqCst), 1);
+}

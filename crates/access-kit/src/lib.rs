@@ -1,10 +1,15 @@
 //! Shared access protocol and audit core; hosts retain all domain authorization.
+mod client;
 mod config;
 mod crypto;
 mod error;
+mod limits;
+mod password;
 mod types;
+pub use client::{is_direct_loopback, socket_peer, ClientAddr, ClientResolver};
 pub use config::AccessConfig;
 pub use error::AccessError;
+pub use password::{hash_password, LoginAttempt, LoginGuard};
 pub use types::{
     CookieSession, DomainOperation, Host, HostFuture, HostPaths, Invocation, Principal,
     RegistrationAccount, RegistrationUser, Role, Transport, TrustedPrincipal,
@@ -29,8 +34,9 @@ use axum::Router;
 use serde_json::Value;
 use sqlx::SqlitePool;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashSet},
     sync::{Arc, Mutex},
+    time::{Duration, Instant},
 };
 #[derive(Clone)]
 pub struct AccessKit(pub(crate) Arc<Inner>);
@@ -43,8 +49,8 @@ pub(crate) struct Inner {
     pub config: AccessConfig,
     pub host: Arc<dyn Host>,
     pub operations: BTreeMap<&'static str, Registered>,
-    pub limits: Mutex<HashMap<String, (i64, u32)>>,
-    pub public_limits: Mutex<HashMap<String, (i64, u32)>>,
+    pub limits: limits::Counters,
+    pub google: Mutex<Option<providers::CachedMetadata>>,
     pub http: reqwest::Client,
 }
 impl AccessKit {
@@ -61,7 +67,7 @@ impl AccessKit {
         }
         let mut operations = BTreeMap::new();
         for op in host.operations() {
-            if !op.read_only
+            if (!op.read_only && !config.mutating_scopes.contains(op.required_scope))
                 || op.name.is_empty()
                 || op.name.len() > 64
                 || !op
@@ -95,29 +101,54 @@ impl AccessKit {
                 },
             );
         }
+        // A scope that both reads and mutates would let a read credential mutate.
+        if operations.values().any(|r: &Registered| {
+            r.operation.read_only && config.mutating_scopes.contains(r.operation.required_scope)
+        }) {
+            return Err(AccessError::bad(
+                "invalid_registry",
+                "A mutating scope is also required by a read-only operation",
+            ));
+        }
         let http = reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(5))
+            .timeout(Duration::from_secs(5))
             .redirect(reqwest::redirect::Policy::none())
             .user_agent("access-kit/0.1")
             .build()
             .map_err(|_| AccessError::unavailable())?;
         audit::maintain(&pool).await?;
+        audit::prune(&pool).await?;
         let kit = Self(Arc::new(Inner {
             db: pool,
             config,
             host,
             operations,
-            limits: Mutex::new(HashMap::new()),
-            public_limits: Mutex::new(HashMap::new()),
+            limits: limits::Counters::new(Duration::from_secs(60), 4096),
+            google: Mutex::new(None),
             http,
         }));
         let weak = Arc::downgrade(&kit.0);
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(std::time::Duration::from_secs(60));
-            loop {
+            let minute = Duration::from_secs(60);
+            let mut interval =
+                tokio::time::interval_at(tokio::time::Instant::now() + minute, minute);
+            let mut failing = false;
+            for pass in 1u64.. {
                 interval.tick().await;
                 let Some(inner) = weak.upgrade() else { break };
-                let _ = audit::maintain(&inner.db).await;
+                let mut result = audit::maintain(&inner.db).await;
+                if result.is_ok() && pass % 60 == 0 {
+                    result = audit::prune(&inner.db).await;
+                }
+                // Reported once per outage; the kit has no logger of its own.
+                match result {
+                    Ok(()) => failing = false,
+                    Err(error) if !failing => {
+                        eprintln!("access-kit: maintenance failed, retrying every minute: {error}");
+                        failing = true;
+                    }
+                    Err(_) => {}
+                }
             }
         });
         Ok(kit)
@@ -136,53 +167,26 @@ impl AccessKit {
         scopes.dedup();
         scopes
     }
-    pub(crate) fn validate_scopes(&self, scopes: &[String]) -> Result<(), AccessError> {
+    /// Known scopes only, without duplicates, in the order given.
+    pub(crate) fn validate_scopes(
+        &self,
+        mut scopes: Vec<String>,
+    ) -> Result<Vec<String>, AccessError> {
+        let mut seen = HashSet::new();
+        scopes.retain(|scope| seen.insert(scope.clone()));
         let allowed = self.scopes();
         if scopes.is_empty() || scopes.len() > 32 || scopes.iter().any(|v| !allowed.contains(v)) {
             return Err(AccessError::bad("invalid_scope", "Unknown or empty scopes"));
         }
-        Ok(())
+        Ok(scopes)
     }
-    pub(crate) fn rate(&self, key: String, max: u32) -> Result<(), AccessError> {
-        Self::rate_in(&self.0.limits, key, max, None)
-    }
-    pub(crate) fn public_rate(&self, key: String, max: u32) -> Result<(), AccessError> {
-        let namespace = key.split(':').next().unwrap_or("").to_owned();
-        Self::rate_in(&self.0.public_limits, key, max, Some(&namespace))
-    }
-    fn rate_in(
-        buckets: &Mutex<HashMap<String, (i64, u32)>>,
-        key: String,
-        max: u32,
-        namespace: Option<&str>,
-    ) -> Result<(), AccessError> {
-        let now = crypto::now();
-        let mut limits = buckets.lock().map_err(|_| AccessError::unavailable())?;
-        limits.retain(|_, (at, _)| now - *at < 60);
-        let occupied = match namespace {
-            Some(prefix) => limits
-                .keys()
-                .filter(|key| key.split(':').next() == Some(prefix))
-                .count(),
-            None => limits.len(),
-        };
-        if !limits.contains_key(&key) && occupied >= 4096 {
-            return Err(AccessError::new(
-                axum::http::StatusCode::TOO_MANY_REQUESTS,
-                "rate_limited",
-                "Rate limit reached",
-            ));
+    /// Counts one hit for this identity; at most `max` per minute.
+    pub(crate) fn rate(&self, name: &'static str, id: &str, max: u32) -> Result<(), AccessError> {
+        if self.0.limits.hit(Instant::now(), &[(name, id, max)]) {
+            Ok(())
+        } else {
+            Err(AccessError::rate_limited())
         }
-        let (_, count) = limits.entry(key).or_insert((now, 0));
-        if *count >= max {
-            return Err(AccessError::new(
-                axum::http::StatusCode::TOO_MANY_REQUESTS,
-                "rate_limited",
-                "Rate limit reached",
-            ));
-        }
-        *count += 1;
-        Ok(())
     }
 }
 fn has_remote_ref(value: &Value) -> bool {

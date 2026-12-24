@@ -52,6 +52,12 @@ pub async fn ensure_site(pool: &SqlitePool, site_id: i64) -> AppResult<()> {
         return Ok(());
     }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    create_first_version(&mut tx, site_id).await?;
+    tx.commit().await?;
+    Ok(())
+}
+/// 新網站的第一個版本和草稿；和建立網站放在同一個交易裡，不會留下沒有表單的網站。
+pub async fn create_first_version(tx: &mut SqliteConnection, site_id: i64) -> AppResult<()> {
     let (name, required): (String, String) =
         sqlx::query_as("SELECT name,required_fields FROM sites WHERE id=?")
             .bind(site_id)
@@ -62,7 +68,6 @@ pub async fn ensure_site(pool: &SqlitePool, site_id: i64) -> AppResult<()> {
     sqlx::query("INSERT OR IGNORE INTO form_versions(site_id,version,schema_json,schema_hash,published_at) VALUES (?,1,?,?,?)").bind(site_id).bind(&schema).bind(auth::sha256_hex(&schema)).bind(db::now()).execute(&mut *tx).await?;
     sqlx::query("UPDATE sites SET published_form_version_id=(SELECT id FROM form_versions WHERE site_id=? AND version=1) WHERE id=? AND published_form_version_id IS NULL").bind(site_id).bind(site_id).execute(&mut *tx).await?;
     sqlx::query("INSERT OR IGNORE INTO form_drafts(site_id,schema_json,updated_at) SELECT ?,schema_json,? FROM form_versions WHERE id=(SELECT published_form_version_id FROM sites WHERE id=?)").bind(site_id).bind(db::now()).bind(site_id).execute(&mut *tx).await?;
-    tx.commit().await?;
     Ok(())
 }
 pub async fn load_version(

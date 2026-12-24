@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::Row;
 use url::Url;
+/// Self-registered clients nobody has authorized (or whose last grant was pruned).
+/// Live consents and codes, every managed client and every granted client stay.
+pub(crate) const DELETE_UNUSED: &str = "DELETE FROM access_clients WHERE public_registration=1 AND created_at<? AND client_id NOT IN(SELECT client_id FROM access_grants UNION ALL SELECT client_id FROM access_consents UNION ALL SELECT client_id FROM access_codes)";
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Registration {
@@ -67,7 +70,6 @@ pub(crate) async fn register(
     let at = now();
     let mut tx = kit.0.db.begin_with("BEGIN IMMEDIATE").await?;
     // A public registration has 24 hours to receive its first user grant.
-    // Keep live consent/code references and every previously authorized client.
     sqlx::query("DELETE FROM access_consents WHERE expires_at<?")
         .bind(at)
         .execute(&mut *tx)
@@ -76,7 +78,10 @@ pub(crate) async fn register(
         .bind(at)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("DELETE FROM access_clients WHERE public_registration=1 AND created_at<? AND NOT EXISTS(SELECT 1 FROM access_grants WHERE client_id=access_clients.client_id) AND NOT EXISTS(SELECT 1 FROM access_consents WHERE client_id=access_clients.client_id) AND NOT EXISTS(SELECT 1 FROM access_codes WHERE client_id=access_clients.client_id)").bind(at-86400).execute(&mut *tx).await?;
+    sqlx::query(DELETE_UNUSED)
+        .bind(at - 86400)
+        .execute(&mut *tx)
+        .await?;
     if public {
         let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM access_clients WHERE public_registration=1 AND NOT EXISTS(SELECT 1 FROM access_grants WHERE client_id=access_clients.client_id)")
             .fetch_one(&mut *tx).await?;
@@ -103,7 +108,29 @@ pub(crate) async fn register(
     )
 }
 pub(crate) async fn list(kit: &AccessKit) -> Result<Value, AccessError> {
-    let rows=sqlx::query("SELECT client_id,client_name,redirect_uris,created_at FROM access_clients ORDER BY created_at DESC").fetch_all(&kit.0.db).await?;
-    let items=rows.into_iter().map(|r|Ok(json!({"client_id":r.get::<String,_>("client_id"),"client_name":r.get::<String,_>("client_name"),"redirect_uris":crate::credentials::decode(r.get("redirect_uris"))?,"created_at":time(r.get("created_at"))}))).collect::<Result<Vec<_>,AccessError>>()?;
+    let rows=sqlx::query("SELECT client_id,client_name,redirect_uris,created_at,public_registration FROM access_clients ORDER BY created_at DESC").fetch_all(&kit.0.db).await?;
+    let items=rows.into_iter().map(|r|Ok(json!({"client_id":r.get::<String,_>("client_id"),"client_name":r.get::<String,_>("client_name"),"redirect_uris":crate::credentials::decode(r.get("redirect_uris"))?,"created_at":time(r.get("created_at")),"self_registered":r.get::<bool,_>("public_registration")}))).collect::<Result<Vec<_>,AccessError>>()?;
     Ok(json!({"items":items}))
+}
+/// Removes a client together with every grant and token issued to it.
+pub(crate) async fn delete(kit: &AccessKit, id: &str) -> Result<(), AccessError> {
+    let mut tx = kit.0.db.begin_with("BEGIN IMMEDIATE").await?;
+    for sql in [
+        "DELETE FROM access_tokens WHERE grant_id IN(SELECT id FROM access_grants WHERE client_id=?)",
+        "DELETE FROM access_grants WHERE client_id=?",
+        "DELETE FROM access_consents WHERE client_id=?",
+        "DELETE FROM access_codes WHERE client_id=?",
+    ] {
+        sqlx::query(sql).bind(id).execute(&mut *tx).await?;
+    }
+    let deleted = sqlx::query("DELETE FROM access_clients WHERE client_id=?")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    if deleted == 0 {
+        return Err(AccessError::not_found("Client not found"));
+    }
+    tx.commit().await?;
+    Ok(())
 }

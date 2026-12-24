@@ -24,8 +24,8 @@ The URL in your browser must match `ACCESS_PUBLIC_URL` exactly; the default is `
 
 Open <http://127.0.0.1:8787>. The first visit asks you to create the administrator account. Then:
 
-1. Go to 「網站」 (Sites) and add a site, then adjust the fields under 「表單」 (Form) and publish. You can share the hosted link right away; to submit from another website, first add its exact origin under 「通知與負責人」 (Notifications and owners).
-2. Under 「發布與嵌入」 (Publish and embed), copy the code generated for the current fields and version. Here is a compatible HTML example that uses only the basic fields:
+1. Go to 「網站」 (Sites) and add a site, then adjust the fields under 「表單」 (Form) and publish. You can share the hosted link right away; to submit from another website, first add its exact origin under 「發布與來源」 (Publish and origins).
+2. On the same tab, copy the code generated for the current fields and version. Here is a compatible HTML example that uses only the basic fields:
 
    ```html
    <form action="http://127.0.0.1:8787/f/your-form-code" method="post">
@@ -76,7 +76,7 @@ Everything sent shows up at <http://localhost:8025> and never reaches a real mai
 Put a reverse proxy with HTTPS in front (Caddy, nginx, …), then set:
 
 - `FI_PUBLIC_URL`: the URL the outside world sees. Form URLs and links in notification email are built from it, and the session cookie gets `Secure` when it is https.
-- `FI_TRUST_PROXY=true`: so visitor IPs are correct (the rate limit is per IP).
+- `ACCESS_TRUSTED_PROXIES=2` when that proxy sits in front of the bundled nginx: the form and sign-in limits are per visitor IP, and that IP is stored with each message. Otherwise every visitor looks like the proxy and shares one limit.
 - Each site's 「允許的來源」 (Allowed origins): enter your own site's URL so other sites cannot post to your form URL.
 
 ## Configuration
@@ -92,15 +92,15 @@ Everything is an environment variable, and all of them are optional. With docker
 | `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | | GitHub sign-in / linking; shown as unavailable when unset |
 | `ACCESS_GOOGLE_CLIENT_ID`, `ACCESS_GOOGLE_CLIENT_SECRET` | | Google sign-in / linking; shown as unavailable when unset |
 | `FI_COOKIE_SECURE` | Follows `FI_PUBLIC_URL` | `true` / `false` to force the cookie's `Secure` flag on or off |
-| `FI_TRUST_PROXY` | `false` | Set `true` behind a reverse proxy so visitor IPs come from `X-Forwarded-For` |
-| `FI_RATE_LIMIT` | `10` | Form submissions allowed per IP per minute; `0` disables the limit |
+| `ACCESS_TRUSTED_PROXIES` | `0`; docker compose `1` | How many trusted reverse proxies stand in front of the server. The visitor IP is the one they report in `X-Forwarded-For`; anything a visitor adds is ignored |
+| `FI_RATE_LIMIT` | `10` | Form submissions allowed per visitor IP (IPv6: per /64) per minute; `0` disables the limit |
 | `FI_SMTP_HOST` | | SMTP server. No notification email is sent when unset |
 | `FI_SMTP_PORT` | Follows `FI_SMTP_TLS` | 587 for `starttls`, 465 for `tls`, 25 for `none` |
 | `FI_SMTP_USERNAME`, `FI_SMTP_PASSWORD` | | SMTP credentials |
 | `FI_SMTP_FROM` | | Sender, e.g. `Feedback Inbox <inbox@example.com>`. Required when `FI_SMTP_HOST` is set |
 | `FI_SMTP_TLS` | `starttls` | `starttls`, `tls` or `none` |
 | `FI_AI_SECRET_KEY` | | Required for AI and member signatures: generate with `openssl rand -base64 32` and back it up separately from SQLite |
-| `FI_AI_ALLOWED_OLLAMA_ORIGINS` | | Ollama origins the server may connect to, comma-separated, e.g. `http://127.0.0.1:11434` |
+| `FI_AI_ALLOWED_OLLAMA_ORIGINS` | `http://127.0.0.1:11434` | Ollama origins the server may connect to, comma-separated. With docker compose, use `http://host.docker.internal:11434` for Ollama on the host |
 | `FI_AI_CONCURRENCY` | `2` | Concurrent AI jobs, 1–8 |
 | `FI_AI_AUTO_SEND_ENABLED` | `false` | Deployment-wide switch for automatic replies; site settings and approved rules are still required |
 | `FI_DEMO_PASSWORD` | Random | Password used by `feedback-inbox demo` for the sample accounts |

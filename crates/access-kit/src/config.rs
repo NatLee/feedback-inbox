@@ -1,4 +1,4 @@
-use crate::AccessError;
+use crate::{AccessError, ClientResolver};
 use std::env;
 use url::Url;
 #[derive(Clone)]
@@ -8,6 +8,8 @@ pub struct AccessConfig {
     pub(crate) google: Option<ProviderCredentials>,
     pub(crate) mock_base: Option<Url>,
     pub(crate) dynamic_client_registration: bool,
+    pub(crate) clients: ClientResolver,
+    pub(crate) mutating_scopes: std::collections::BTreeSet<String>,
 }
 #[derive(Clone)]
 pub(crate) struct ProviderCredentials {
@@ -23,6 +25,7 @@ impl AccessConfig {
         let mut config = Self::for_origin(&origin)?;
         config.github = provider("GITHUB");
         config.google = provider("GOOGLE");
+        config.clients = ClientResolver::from_env()?;
         config.dynamic_client_registration = match env::var("ACCESS_DYNAMIC_CLIENT_REGISTRATION")
             .ok()
             .as_deref()
@@ -70,7 +73,35 @@ impl AccessConfig {
             google: None,
             mock_base: None,
             dynamic_client_registration: false,
+            clients: ClientResolver::default(),
+            mutating_scopes: std::collections::BTreeSet::new(),
         })
+    }
+    /// Explicit host-code opt-in for mutation scopes. There is no environment or
+    /// caller switch; existing hosts remain read-only. Credentials still require
+    /// a separately selected scope and every invocation rechecks current authority.
+    pub fn with_mutating_scopes(mut self, scopes: &[&str]) -> Result<Self, AccessError> {
+        if scopes.len() > 32
+            || scopes.iter().any(|s| {
+                s.is_empty()
+                    || s.len() > 64
+                    || !s.bytes().all(|b| {
+                        b.is_ascii_lowercase() || b.is_ascii_digit() || b == b':' || b == b'-'
+                    })
+            })
+        {
+            return Err(AccessError::bad(
+                "invalid_configuration",
+                "Invalid mutating scope allowlist",
+            ));
+        }
+        self.mutating_scopes = scopes.iter().map(|s| (*s).to_owned()).collect();
+        Ok(self)
+    }
+    /// Use the resolver the host already built, so both count the same client.
+    pub fn with_client_resolver(mut self, clients: ClientResolver) -> Self {
+        self.clients = clients;
+        self
     }
     /// Public registration is opt-in; administrative registration is always available.
     pub fn with_dynamic_client_registration(mut self, enabled: bool) -> Self {

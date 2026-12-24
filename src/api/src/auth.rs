@@ -1,23 +1,13 @@
 //! 登入和權限。
 //!
 //! - 第一次啟動時沒有任何帳號，由第一個打開網頁的人建立管理員（`POST /api/auth/setup`），沒有預設密碼。
-//! - 密碼用 argon2 雜湊；session 是 HttpOnly、SameSite=Lax 的 cookie，資料庫只存 token 的 SHA-256。
+//! - 密碼用 argon2 雜湊，雜湊和登入次數限制都在 access-kit；session 是 HttpOnly、SameSite=Lax 的 cookie，資料庫只存 token 的 SHA-256。
 //! - 寫入請求要是同源送來的（看 `Origin`）。
 
-use std::{
-    collections::HashMap,
-    sync::{Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant},
-};
-
 use anyhow::{anyhow, Result};
-use argon2::{
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
-    Argon2,
-};
 use axum::{
     extract::{FromRequestParts, Request, State},
-    http::{header, request::Parts, HeaderMap, Method},
+    http::{header, request::Parts, HeaderMap, Method, StatusCode},
     middleware::Next,
     response::Response,
 };
@@ -35,8 +25,6 @@ use crate::{
 
 pub const COOKIE_NAME: &str = "fi_session";
 const SESSION_DAYS: i64 = 30;
-const MAX_FAILURES: u32 = 5;
-const LOCK_WINDOW: Duration = Duration::from_secs(5 * 60);
 
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
 pub struct CurrentUser {
@@ -53,72 +41,13 @@ impl CurrentUser {
     }
 }
 
-/// 同一個帳號連續登入失敗太多次時，暫時擋住。
-#[derive(Default)]
-pub struct LoginLimiter {
-    failures: Mutex<HashMap<String, (u32, Instant)>>,
-}
-
-impl LoginLimiter {
-    // 鎖中毒時保留已記錄的失敗次數，避免重置登入限制。
-    fn failures(&self) -> MutexGuard<'_, HashMap<String, (u32, Instant)>> {
-        self.failures.lock().unwrap_or_else(PoisonError::into_inner)
+/// access-kit 的錯誤轉成這裡的訊息；`limited` 是試太多次時要說的話。
+pub fn password_error(error: access_kit::AccessError, limited: &str) -> AppError {
+    if error.status() == StatusCode::TOO_MANY_REQUESTS {
+        AppError::TooManyRequests(limited.into())
+    } else {
+        AppError::Internal(error.into())
     }
-
-    pub fn check(&self, username: &str) -> AppResult<()> {
-        let mut map = self.failures();
-        match map.get(username) {
-            Some((_, since)) if since.elapsed() > LOCK_WINDOW => {
-                map.remove(username);
-                Ok(())
-            }
-            Some((count, _)) if *count >= MAX_FAILURES => Err(AppError::TooManyRequests(
-                "登入失敗太多次，請 5 分鐘後再試".into(),
-            )),
-            _ => Ok(()),
-        }
-    }
-
-    pub fn record_failure(&self, username: &str) {
-        let mut map = self.failures();
-        // 不存在的帳號也會被記下來；太多時整個清掉，避免被灌爆
-        if map.len() > 10_000 {
-            map.clear();
-        }
-        let entry = map
-            .entry(username.to_owned())
-            .or_insert((0, Instant::now()));
-        entry.0 = entry.0.saturating_add(1);
-    }
-
-    pub fn clear(&self, username: &str) {
-        self.failures().remove(username);
-    }
-}
-
-pub async fn hash_password(password: String) -> Result<String> {
-    tokio::task::spawn_blocking(move || {
-        let salt = SaltString::generate(&mut OsRng);
-        Argon2::default()
-            .hash_password(password.as_bytes(), &salt)
-            .map(|h| h.to_string())
-            .map_err(|e| anyhow!("密碼雜湊失敗：{e}"))
-    })
-    .await?
-}
-
-pub async fn verify_password(password: String, hash: String) -> bool {
-    tokio::task::spawn_blocking(move || {
-        PasswordHash::new(&hash)
-            .map(|parsed| {
-                Argon2::default()
-                    .verify_password(password.as_bytes(), &parsed)
-                    .is_ok()
-            })
-            .unwrap_or(false)
-    })
-    .await
-    .unwrap_or(false)
 }
 
 pub fn validate_password(password: &str) -> AppResult<()> {
@@ -133,14 +62,14 @@ pub fn validate_password(password: &str) -> AppResult<()> {
 }
 
 pub fn validate_username(name: &str) -> AppResult<()> {
-    let ok = (3..=32).contains(&name.len())
+    let ok = (3..=64).contains(&name.len())
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
     if ok {
         Ok(())
     } else {
-        Err(AppError::bad("帳號要 3 到 32 個字元，只能用英數字和 _ . -"))
+        Err(AppError::bad("帳號要 3 到 64 個字元，只能用英數字和 _ . -"))
     }
 }
 
@@ -196,7 +125,7 @@ pub async fn create_user(
     if exists.is_some() {
         return Err(AppError::conflict("這個帳號已經有人用了"));
     }
-    let hash = hash_password(password.to_owned()).await?;
+    let hash = access_kit::hash_password(password.to_owned()).await?;
     let id = sqlx::query(
         "INSERT INTO users (username, display_name, email, password_hash, role, created_at)
          VALUES (?, ?, ?, ?, ?, ?)",
@@ -215,7 +144,7 @@ pub async fn create_user(
 
 pub async fn set_password(db: &SqlitePool, user_id: i64, password: &str) -> AppResult<()> {
     validate_password(password)?;
-    let hash = hash_password(password.to_owned()).await?;
+    let hash = access_kit::hash_password(password.to_owned()).await?;
     sqlx::query("UPDATE users SET password_hash = ?, password_login_enabled = 1 WHERE id = ?")
         .bind(hash)
         .bind(user_id)
@@ -417,7 +346,7 @@ mod tests {
             public_url: public_url.map(str::to_owned),
             public_origin: public_url.and_then(origin_of),
             cookie_secure: false,
-            trust_proxy: false,
+            clients: access_kit::ClientResolver::default(),
             rate_limit: 10,
             smtp: None,
             workflow: Default::default(),
@@ -475,6 +404,9 @@ mod tests {
     fn usernames_and_passwords_are_validated() {
         assert!(validate_username("nat.lee-01").is_ok());
         assert!(validate_username("ab").is_err());
+        // 3–64，和自助註冊相同
+        assert!(validate_username(&"a".repeat(64)).is_ok());
+        assert!(validate_username(&"a".repeat(65)).is_err());
         assert!(validate_username("有中文").is_err());
         assert!(validate_password("1234567").is_err());
         assert!(validate_password("12345678").is_ok());
@@ -484,43 +416,5 @@ mod tests {
         assert_eq!(clean_email(" amy@example.com ").unwrap(), "amy@example.com");
         assert_eq!(clean_email("").unwrap(), "");
         assert!(clean_email("amy").is_err());
-    }
-
-    #[test]
-    fn limiter_keeps_failures_after_a_poisoned_lock() {
-        let limiter = LoginLimiter::default();
-        for _ in 1..MAX_FAILURES {
-            limiter.record_failure("amy");
-        }
-        let failed = std::panic::catch_unwind(|| {
-            let _guard = limiter.failures();
-            panic!("simulate a failed request while holding the lock");
-        });
-        assert!(failed.is_err());
-        limiter.record_failure("amy");
-        assert!(limiter.check("amy").is_err());
-        limiter.clear("amy");
-        assert!(limiter.check("amy").is_ok());
-    }
-
-    #[test]
-    fn limiter_locks_after_repeated_failures() {
-        let limiter = LoginLimiter::default();
-        for _ in 0..MAX_FAILURES {
-            assert!(limiter.check("amy").is_ok());
-            limiter.record_failure("amy");
-        }
-        assert!(limiter.check("amy").is_err());
-        assert!(limiter.check("bob").is_ok());
-        limiter.clear("amy");
-        assert!(limiter.check("amy").is_ok());
-    }
-
-    #[tokio::test]
-    async fn hash_and_verify() {
-        let hash = hash_password("correct horse".into()).await.unwrap();
-        assert!(hash.starts_with("$argon2"));
-        assert!(verify_password("correct horse".into(), hash.clone()).await);
-        assert!(!verify_password("wrong".into(), hash).await);
     }
 }

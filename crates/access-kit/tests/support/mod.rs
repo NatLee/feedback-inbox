@@ -114,6 +114,13 @@ impl Host for TestHost {
             2 => ops[0].read_only = false,
             3 => ops[0].input_schema = json!({"$ref":"https://untrusted.invalid/schema"}),
             4 => ops[0].input_schema["properties"]["value"]["type"] = json!("string"),
+            5 => ops.push(DomainOperation {
+                name: "generate_report",
+                description: "Generate a report with a configured model",
+                input_schema: json!({"type":"object","additionalProperties":false}),
+                required_scope: "reports:generate",
+                read_only: false,
+            }),
             _ => {}
         }
         ops

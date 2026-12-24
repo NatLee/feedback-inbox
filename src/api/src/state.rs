@@ -1,9 +1,10 @@
 use std::{sync::Arc, time::Duration};
 
+use access_kit::LoginGuard;
 use anyhow::Result;
 use sqlx::SqlitePool;
 
-use crate::{auth::LoginLimiter, config::Config, notify::Mailer, ratelimit::RateLimiter};
+use crate::{config::Config, notify::Mailer, ratelimit::RateLimiter};
 
 pub type AppState = Arc<Inner>;
 
@@ -12,7 +13,8 @@ pub struct Inner {
     pub access: std::sync::OnceLock<access_kit::AccessKit>,
     pub db: SqlitePool,
     pub config: Config,
-    pub limiter: LoginLimiter,
+    /// 所有要核對密碼的地方共用這一個
+    pub login_guard: LoginGuard,
     /// 同一個 IP 一分鐘能送幾次表單
     pub submissions: RateLimiter,
     /// 沒設定 SMTP 時是 `None`
@@ -35,7 +37,7 @@ impl Inner {
             db,
             submissions: RateLimiter::new(config.rate_limit, Duration::from_secs(60)),
             config,
-            limiter: LoginLimiter::default(),
+            login_guard: LoginGuard::default(),
             mailer,
             http,
         })

@@ -146,7 +146,7 @@ mod controlled {
         let server = tokio::spawn(
             axum::serve(
                 listener,
-                crate::mock_provider::MockProvider::router(&origin),
+                crate::mock_provider::MockProvider::new(&origin).router(),
             )
             .into_future(),
         );
@@ -230,6 +230,41 @@ mod controlled {
         assert_eq!(subjects, vec!["1234", "google-subject-1234"]);
         let secrets:i64=sqlx::query_scalar("SELECT COUNT(*) FROM access_provider_flows WHERE used_at IS NOT NULL AND (verifier!='' OR nonce!='')").fetch_one(&db).await.unwrap();
         assert_eq!(secrets, 0);
+        server.abort();
+    }
+    #[tokio::test]
+    async fn google_metadata_is_cached_and_refetched_once_after_key_rotation() {
+        use std::sync::atomic::Ordering;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let mock = crate::mock_provider::MockProvider::new(&origin);
+        let server = tokio::spawn(axum::serve(listener, mock.clone().router()).into_future());
+        let kit = AccessKit::new(
+            support::database().await,
+            AccessConfig::for_origin("http://127.0.0.1:9999")
+                .unwrap()
+                .with_mock_providers(&origin)
+                .unwrap(),
+            support::TestHost::new(),
+        )
+        .await
+        .unwrap();
+        let app = kit.router();
+        let (url, cookie) = start(&app, "google", true).await;
+        assert!(!url.contains("profile"), "only sign-up asks for a name");
+        let (_, h, _) = callback(&app, &url, &cookie, "good").await;
+        assert_eq!(h["location"], "/settings/access");
+        let (url, cookie) = start(&app, "google", false).await;
+        assert_eq!(mock.discoveries.load(Ordering::SeqCst), 1);
+        mock.key_id.fetch_add(1, Ordering::SeqCst);
+        let (_, h, _) = callback(&app, &url, &cookie, "good").await;
+        assert!(h.contains_key("set-cookie"), "rotated key: {h:?}");
+        assert_eq!(mock.discoveries.load(Ordering::SeqCst), 2);
+        // A bad signature is refused after exactly one refetch.
+        let (url, cookie) = start(&app, "google", false).await;
+        let (_, h, _) = callback(&app, &url, &cookie, "bad_sig").await;
+        assert_eq!(h["location"], "/login?access_error=access_denied");
+        assert_eq!(mock.discoveries.load(Ordering::SeqCst), 3);
         server.abort();
     }
 }

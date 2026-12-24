@@ -1,9 +1,13 @@
 //! 整合測試：每個測試用一個全新的暫存資料庫，直接對 router 送請求。
 
-use std::sync::{Arc, Mutex};
+use std::{
+    net::SocketAddr,
+    sync::{Arc, Mutex},
+};
 
 use axum::{
     body::Body,
+    extract::ConnectInfo,
     http::{header, HeaderMap, Method, Request, StatusCode},
     Router,
 };
@@ -41,6 +45,11 @@ impl TestApp {
     }
 
     async fn with_rate_limit(rate_limit: u32) -> Self {
+        Self::behind(0, rate_limit).await
+    }
+
+    /// 前面有幾層可信任的反向代理。
+    async fn behind(proxies: usize, rate_limit: u32) -> Self {
         let dir = TempDir::new().unwrap();
         let config = Config {
             bind: "127.0.0.1:0".into(),
@@ -49,7 +58,7 @@ impl TestApp {
             public_url: Some("https://inbox.example.com".into()),
             public_origin: Some("https://inbox.example.com".into()),
             cookie_secure: false,
-            trust_proxy: false,
+            clients: access_kit::ClientResolver::new(proxies).unwrap(),
             rate_limit,
             smtp: None,
             workflow: Default::default(),
@@ -643,6 +652,138 @@ async fn submissions_are_rate_limited() {
     let (status, body) = t.submit(key(&site), message("ming", "你好")).await;
     assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{body}");
     assert_eq!(t.feedback_count().await, 3);
+}
+
+/// 內建的 nginx 只會把自己看到的位址接在最後面；前面的都是對方自己填的。
+async fn through_nginx(
+    t: &TestApp,
+    spoofed: &str,
+    client: &str,
+    path: &str,
+    body: Value,
+) -> StatusCode {
+    let forwarded = if spoofed.is_empty() {
+        client.to_owned()
+    } else {
+        format!("{spoofed}, {client}")
+    };
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri(path)
+        .extension(ConnectInfo(SocketAddr::from(([172, 18, 0, 5], 40000))))
+        .header(header::CONTENT_TYPE, "application/json")
+        .header("x-forwarded-for", forwarded)
+        .body(Body::from(body.to_string()))
+        .unwrap();
+    t.send(req).await.0
+}
+
+#[tokio::test]
+async fn visitors_behind_the_proxy_have_their_own_limit_and_stored_address() {
+    let t = TestApp::behind(1, 2).await;
+    let admin = t.admin().await;
+    let site = t.site(&admin, json!({ "name": "官網" })).await;
+    let form = format!("/f/{}", key(&site));
+    let send = |spoofed: &'static str, client: &'static str| {
+        through_nginx(&t, spoofed, client, &form, message("amy", "hi"))
+    };
+    assert_eq!(send("", "203.0.113.9").await, StatusCode::OK);
+    assert_eq!(send("198.51.100.1", "203.0.113.9").await, StatusCode::OK);
+    // 每次換一個假的位址，還是同一個訪客
+    assert_eq!(
+        send("198.51.100.2", "203.0.113.9").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // 另一個訪客不受影響；IPv6 以同一個 /64 為一個訪客
+    assert_eq!(send("", "203.0.113.10").await, StatusCode::OK);
+    assert_eq!(send("", "2001:db8:1:2::1").await, StatusCode::OK);
+    assert_eq!(send("", "2001:db8:1:2::2").await, StatusCode::OK);
+    assert_eq!(
+        send("", "2001:db8:1:2::3").await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    let stored: Vec<String> = sqlx::query_scalar("SELECT ip FROM feedback ORDER BY id")
+        .fetch_all(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        stored,
+        [
+            "203.0.113.9",
+            "203.0.113.9",
+            "203.0.113.10",
+            "2001:db8:1:2::1",
+            "2001:db8:1:2::2"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn forwarding_headers_are_ignored_without_a_trusted_proxy() {
+    let t = TestApp::with_rate_limit(1).await;
+    let admin = t.admin().await;
+    let site = t.site(&admin, json!({ "name": "官網" })).await;
+    let form = format!("/f/{}", key(&site));
+    let first = through_nginx(&t, "", "203.0.113.9", &form, message("amy", "hi")).await;
+    assert_eq!(first, StatusCode::OK);
+    let second = through_nginx(&t, "", "203.0.113.10", &form, message("amy", "hi")).await;
+    assert_eq!(second, StatusCode::TOO_MANY_REQUESTS);
+    let stored: String = sqlx::query_scalar("SELECT ip FROM feedback")
+        .fetch_one(&t.state.db)
+        .await
+        .unwrap();
+    assert_eq!(stored, "172.18.0.5");
+}
+
+#[tokio::test]
+async fn a_forged_forwarding_header_neither_evades_nor_spreads_the_lockout() {
+    let t = TestApp::behind(1, 0).await;
+    t.admin().await;
+    let login = |spoofed: &'static str, client: &'static str, password: &'static str| {
+        let body = json!({ "username": "admin", "password": password });
+        through_nginx(&t, spoofed, client, "/api/auth/login", body)
+    };
+    // 同時送出的猜測也只有五次
+    let guess = || login("", "203.0.113.9", "wrong");
+    let (a, b, c, d, e, f, g) = tokio::join!(
+        guess(),
+        guess(),
+        guess(),
+        guess(),
+        guess(),
+        guess(),
+        guess()
+    );
+    let checked = [a, b, c, d, e, f, g]
+        .iter()
+        .filter(|s| **s == StatusCode::UNAUTHORIZED)
+        .count();
+    assert_eq!(checked, 5);
+    assert_eq!(
+        login("198.51.100.99", "203.0.113.9", PASSWORD).await,
+        StatusCode::TOO_MANY_REQUESTS
+    );
+    // 帳號本人從自己的位址照樣登得進來
+    assert_eq!(login("", "203.0.113.10", PASSWORD).await, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn guessing_the_current_password_is_limited_too() {
+    let t = TestApp::new().await;
+    let admin = t.admin().await;
+    let mut replies = Vec::new();
+    for current in ["wrong"; 5].into_iter().chain([PASSWORD]) {
+        let body = json!({ "current_password": current, "new_password": "another-pass-456" });
+        replies.push(
+            t.call(Some(&admin), Method::POST, "/api/auth/password", Some(body))
+                .await,
+        );
+    }
+    assert!(replies[..5]
+        .iter()
+        .all(|(status, _)| *status == StatusCode::BAD_REQUEST));
+    assert_eq!(replies[5].0, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(replies[5].1["error"], "密碼錯誤太多次，請 5 分鐘後再試");
 }
 
 #[tokio::test]
@@ -1425,4 +1566,123 @@ async fn triage_age_counts_match_filtered_lists_and_exports() {
             );
         }
     }
+}
+
+#[tokio::test]
+async fn a_rejected_site_write_leaves_nothing_behind() {
+    let t = TestApp::new().await;
+    let admin = t.admin().await;
+    for body in [
+        json!({ "name": "官網", "member_ids": [999] }),
+        json!({ "name": "官網", "embed_origins": ["not an origin"] }),
+    ] {
+        let (status, _) = t
+            .call(Some(&admin), Method::POST, "/api/sites", Some(body))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    assert_eq!(t.get(&admin, "/api/sites").await, json!([]));
+
+    // 名字沒有被占用：改好就能直接再送一次，而且一開始就有可用的表單
+    let site = t
+        .ok(
+            &admin,
+            Method::POST,
+            "/api/sites",
+            json!({ "name": "官網", "embed_origins": ["https://www.example.com"] }),
+        )
+        .await;
+    assert_eq!(site["embed_origins"], json!(["https://www.example.com"]));
+    assert_eq!(site["members"].as_array().unwrap().len(), 1);
+    let path = format!("/api/sites/{}", site["id"]);
+    let form = t.get(&admin, &format!("{path}/form")).await;
+    assert_eq!(form["published"]["version"], 1);
+
+    // 修改也一樣：負責人不存在時，名字和來源都不會先被改掉
+    let (status, _) = t
+        .call(
+            Some(&admin),
+            Method::PATCH,
+            &path,
+            Some(json!({ "name": "新名字", "member_ids": [999] })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let after = t.get(&admin, &path).await;
+    assert_eq!(after["name"], "官網");
+    assert_eq!(after["members"], site["members"]);
+}
+
+#[tokio::test]
+async fn an_external_redirect_goes_through_the_local_receipt_for_the_hosted_form() {
+    let t = TestApp::new().await;
+    let admin = t.admin().await;
+    let redirect = "https://www.example.com/thanks?from=form&lang=zh";
+    let site = t
+        .ok(
+            &admin,
+            Method::POST,
+            "/api/sites",
+            json!({
+                "name": "官網", "url": "https://www.example.com",
+                "required_fields": ["message"],
+                "allowed_origins": ["https://www.example.com"],
+                "embed_origins": ["https://www.example.com"]
+            }),
+        )
+        .await;
+    let path = format!("/f/{}", site["key"].as_str().unwrap());
+    let page = |path: String| {
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        async {
+            let (status, headers, body) = t.send(request).await;
+            (status, headers, String::from_utf8(body).unwrap())
+        }
+    };
+    // 沒設轉址：分享頁的回執有回網站的連結，嵌入版沒有（訪客已經在那個網站上）
+    assert!(page(format!("{path}/thanks")).await.2.contains("回到 官網"));
+    let embedded = page(format!("{path}/embed/thanks")).await.2;
+    assert!(embedded.contains("已經收到你的訊息") && !embedded.contains("回到 官網"));
+
+    t.ok(
+        &admin,
+        Method::PATCH,
+        &format!("/api/sites/{}", site["id"]),
+        json!({ "redirect_url": redirect }),
+    )
+    .await;
+    let send = |origin: &'static str, path: String| {
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+            .header(header::ORIGIN, origin)
+            .body(Body::from("message=hi"))
+            .unwrap();
+        async { t.send(request).await.1[header::LOCATION].clone() }
+    };
+    // 本站的表單頁：瀏覽器會用它的 form-action 'self' 檢查轉址，所以先轉到本站的回執
+    let (_, headers, _) = page(path.clone()).await;
+    let csp = headers[header::CONTENT_SECURITY_POLICY].to_str().unwrap();
+    assert!(csp.contains("form-action 'self';"));
+    let own = send("https://inbox.example.com", path.clone()).await;
+    assert_eq!(own, format!("{path}/thanks").as_str());
+    let receipt = page(format!("{path}/thanks")).await.2;
+    assert!(
+        receipt.contains("content=\"0;url=https://www.example.com/thanks?from=form&amp;lang=zh\"")
+    );
+    // 網站自己的表單沒有這個限制，照舊直接轉過去；嵌入版留在框架裡
+    assert_eq!(
+        send("https://www.example.com", path.clone()).await,
+        redirect
+    );
+    let framed = send("https://inbox.example.com", format!("{path}/embed")).await;
+    assert_eq!(framed, format!("{path}/embed/thanks").as_str());
+    let framed = page(format!("{path}/embed/thanks")).await.2;
+    assert!(!framed.contains("http-equiv"));
+
+    // 網址不對時還沒有送出任何東西，不能說「沒有送出去」
+    let (status, _, missing) = page("/f/unknown".into()).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(missing.contains("<h1>找不到這張表單</h1>") && !missing.contains("沒有送出去"));
 }

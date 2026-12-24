@@ -1,4 +1,3 @@
-import {FeedbackWorkflow} from "../ai/FeedbackWorkflow";
 import {
   ArrowLeft,
   Building2,
@@ -10,15 +9,17 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { FeedbackWorkflow } from "../ai/FeedbackWorkflow";
 import { api } from "../api";
-import { StatusBadge, senderName } from "../components/feedback";
+import { initial, senderName } from "../components/feedback";
 import { PageBody } from "../components/Layout";
-import { ErrorBanner, Loading, Spinner, useToast } from "../components/ui";
+import { ErrorBanner, Loading, Spinner, useConfirm, useToast } from "../components/ui";
 import { useUser } from "../context";
 import { STATUSES, STATUS_LABEL, dateTime, timeAgo } from "../lib/format";
 import { errorText, useAsync } from "../lib/hooks";
+import { useLeaveGuard } from "../lib/leaveGuard";
 import type { Delivery, FeedbackDetail, Note, Status } from "../types";
 
 const CHANNEL_LABEL: Record<Delivery["channel"], string> = {
@@ -48,7 +49,7 @@ function Contact({ detail }: { detail: FeedbackDetail }) {
           key={text}
           className="flex items-center gap-2 text-zinc-600 dark:text-zinc-300"
         >
-          <Icon className="size-4 text-zinc-400" />
+          <Icon className="size-4 text-zinc-500 dark:text-zinc-400" />
           {href ? (
             <a
               className="hover:text-brand-700 hover:underline dark:hover:text-brand-300"
@@ -68,14 +69,19 @@ function Contact({ detail }: { detail: FeedbackDetail }) {
 function Notes({
   detail,
   onChange,
+  onDirty,
 }: {
   detail: FeedbackDetail;
   onChange: (next?: FeedbackDetail) => void;
+  onDirty: (dirty: boolean) => void;
 }) {
   const me = useUser();
   const toast = useToast();
   const [body, setBody] = useState("");
   const [busy, setBusy] = useState(false);
+  const [ask, dialog] = useConfirm();
+  const dirty = body.trim() !== "";
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
 
   const add = async () => {
     setBusy(true);
@@ -90,7 +96,13 @@ function Notes({
   };
 
   const remove = async (note: Note) => {
-    if (!window.confirm("刪除這則備註？")) return;
+    const ok = await ask({
+      title: `刪除 ${note.author} 的備註？`,
+      body: <>「{note.body.length > 60 ? `${note.body.slice(0, 60)}…` : note.body}」刪掉之後不能復原。</>,
+      confirmLabel: "刪除備註",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.deleteNote(note.id);
       onChange();
@@ -101,9 +113,10 @@ function Notes({
 
   return (
     <section className="handling-notes card" aria-label="處理歷史">
-      <h2 className="border-b border-zinc-100 px-4 py-3 text-sm font-semibold sm:px-5 dark:border-zinc-800">
-        處理紀錄
-      </h2>
+      <header className="card-heading">
+        <h2>處理紀錄</h2>
+        <p>只有團隊看得到，不會寄給來信者。</p>
+      </header>
       <ol className="flex flex-col gap-4 px-4 py-4 sm:px-5">
         <li className="flex gap-3 text-sm text-zinc-500 dark:text-zinc-400">
           <span className="mt-2 size-2 shrink-0 rounded-full bg-zinc-300 dark:bg-zinc-600" />
@@ -130,7 +143,7 @@ function Notes({
           ) : (
             <li key={note.id} className="flex gap-3">
               <span className="grid size-7 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-300">
-                {Array.from(note.author)[0]}
+                {initial(note.author)}
               </span>
               <div className="min-w-0 flex-1 rounded-lg bg-zinc-50 px-3 py-2 dark:bg-zinc-800/60">
                 <div className="flex items-center justify-between gap-2 text-xs text-zinc-500 dark:text-zinc-400">
@@ -173,24 +186,25 @@ function Notes({
           id="note-body"
           className="input min-h-20"
           maxLength={2000}
-          placeholder="寫給同事看的備註：聯絡過了嗎、對方怎麼說…（訪客看不到）"
+          placeholder="聯絡過了嗎、對方怎麼說、接下來誰處理…"
           value={body}
           onChange={(e) => setBody(e.target.value)}
         />
         <div className="mt-2 flex justify-end">
-          <button className="btn btn-primary" disabled={busy || !body.trim()}>
+          <button className="btn btn-secondary" disabled={busy || !body.trim()}>
             {busy ? <Spinner /> : <Send className="size-4" />} 新增備註
           </button>
         </div>
       </form>
+      {dialog}
     </section>
   );
 }
 
 function Side({ detail }: { detail: FeedbackDetail }) {
   return (
-    <>
-      <section className="card p-4 text-sm">
+    <div className="letter-side">
+      <section className="card p-5 text-sm">
         <h2 className="mb-3 text-sm font-semibold">來源</h2>
         <dl className="flex flex-col gap-3">
           <div>
@@ -203,10 +217,6 @@ function Side({ detail }: { detail: FeedbackDetail }) {
                 {detail.site_name}
               </Link>
             </dd>
-          </div>
-          <div>
-            <dt className="text-xs text-zinc-500 dark:text-zinc-400">時間</dt>
-            <dd>{dateTime(detail.created_at)}</dd>
           </div>
           {detail.page_url && (
             <div>
@@ -230,6 +240,12 @@ function Side({ detail }: { detail: FeedbackDetail }) {
               </dd>
             </div>
           )}
+          {detail.form && (
+            <div>
+              <dt className="text-xs text-zinc-500 dark:text-zinc-400">表單版本</dt>
+              <dd>v{detail.form.version}</dd>
+            </div>
+          )}
           {detail.ip && (
             <div>
               <dt className="text-xs text-zinc-500 dark:text-zinc-400">IP</dt>
@@ -249,7 +265,7 @@ function Side({ detail }: { detail: FeedbackDetail }) {
         </dl>
       </section>
 
-      <section className="card p-4 text-sm">
+      <section className="card p-5 text-sm">
         <h2 className="mb-3 text-sm font-semibold">通知</h2>
         {detail.deliveries.length === 0 ? (
           <p className="text-xs text-zinc-500 dark:text-zinc-400">
@@ -285,22 +301,56 @@ function Side({ detail }: { detail: FeedbackDetail }) {
           </ul>
         )}
       </section>
-    </>
+    </div>
   );
 }
 
-export function FeedbackDetailPage() {
-  const id = Number(useParams().id);
+/** 表單的其他欄位；基本欄位已經顯示在信件上方。 */
+function Answers({ detail }: { detail: FeedbackDetail }) {
+  const rows = detail.form
+    ? detail.form.schema.fields
+        .filter((f) => !["name", "email", "phone", "company", "message"].includes(f.key))
+        .map((f) => {
+          const answer = detail.answers[f.id];
+          const text =
+            typeof answer === "boolean"
+              ? answer
+                ? "是"
+                : "否"
+              : ((f.type === "select" ? f.options.find((o) => o.value === answer)?.label : undefined) ?? String(answer ?? "—"));
+          return { key: f.id, name: f.label, value: text };
+        })
+    : detail.extra.map((f) => ({ key: f.name, name: f.name, value: f.value }));
+  if (rows.length === 0) return null;
+  return (
+    <dl className="letter-answers">
+      {rows.map((row) => (
+        <div key={row.key}>
+          <dt>{row.name}</dt>
+          <dd>{row.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function FeedbackDetailView({ id }: { id: number }) {
   const me = useUser();
   const toast = useToast();
   const navigate = useNavigate();
-  const { data, setData, error, reload } = useAsync(
-    () => api.feedbackDetail(id),
-    [id],
-  );
+  // 從收件匣點進來時帶著當時的篩選和頁數，回去才會是同一份清單
+  const back = `/inbox${(useLocation().state as { inbox?: string } | null)?.inbox ?? ""}`;
+  const { data, setData, error, reload } = useAsync(() => api.feedbackDetail(id), [id]);
   const [busy, setBusy] = useState(false);
+  const [noteDirty, setNoteDirty] = useState(false);
+  const [replyDirty, setReplyDirty] = useState(false);
+  /** 右欄有 AI 或回信表單時，來源資訊排在信的下面；否則放在右欄 */
+  const [workflow, setWorkflow] = useState(false);
+  const [ask, confirmDialog] = useConfirm();
+  const leaveDialog = useLeaveGuard(noteDirty || replyDirty);
 
   const setStatus = async (status: Status) => {
+    if (busy) return;
     setBusy(true);
     try {
       setData(await api.setStatus(id, status));
@@ -312,13 +362,18 @@ export function FeedbackDetailPage() {
     }
   };
 
-  const remove = async () => {
-    if (!window.confirm("刪除這則訊息？備註和通知紀錄也會一起刪掉，不能復原。"))
-      return;
+  const remove = async (detail: FeedbackDetail) => {
+    const ok = await ask({
+      title: `刪除「${senderName(detail)}」的來信？`,
+      body: "備註、回信草稿和通知紀錄會一起刪掉，不能復原。",
+      confirmLabel: "刪除來信",
+      danger: true,
+    });
+    if (!ok) return;
     try {
       await api.deleteFeedback(id);
       toast("訊息刪除了");
-      navigate("/inbox");
+      navigate(back);
     } catch (e) {
       toast(errorText(e), "error");
     }
@@ -326,103 +381,73 @@ export function FeedbackDetailPage() {
 
   return (
     <PageBody>
-      <Link
-        to="/inbox"
-        className="mb-4 inline-flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
-      >
+      <Link to={back} className="back-link">
         <ArrowLeft className="size-4" /> 收件匣
       </Link>
       {error && <ErrorBanner message={error} />}
       {!data && !error && <Loading />}
       {data && (
-        <div className="letter-workspace grid gap-4 lg:grid-cols-[1fr_18rem]">
-          <div className="flex min-w-0 flex-col gap-4">
-            <section className="message-paper card p-4 sm:p-5" key={data.id} aria-label="來信閱讀">
-              <div className="letter-letterhead">
-                <span>
-                  來信原文
-                  <small>#{String(data.id).padStart(5, "0")}</small>
-                </span>
-                <span className="received-stamp">
-                  已收件
-                  <small>
-                    {new Date(data.created_at).toLocaleDateString("zh-TW")}
-                  </small>
-                </span>
-              </div>
-              <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="letter-workspace">
+          <div className="letter-column">
+            <section className="message-paper card" aria-label="來信閱讀">
+              <header className="letter-heading">
                 <div className="min-w-0">
-                  <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold tracking-tight">
-                    {senderName(data)} <StatusBadge status={data.status} />
-                  </h1>
-                  <Contact detail={data} />
-                  <p className="hint mt-3">{data.identity?.email_verified?'會員 Email 已由網站後端驗證':'聯絡資料由訪客自行填寫，尚未驗證'}{data.identity?.subject&&` · 會員 ${data.identity.subject}`}</p>
-                  {data.is_test&&<span className="ai-stamp mt-2">安裝測試訊息</span>}
+                  <h1>{senderName(data)}</h1>
+                  <p className="hint">
+                    {data.site_name}・{dateTime(data.created_at)}・#{String(data.id).padStart(5, "0")}
+                  </p>
                 </div>
-                <div className="flex items-center gap-2">
-                  {busy && <Spinner />}
-                  <select
-                    className="input w-auto"
-                    aria-label="狀態"
-                    value={data.status}
-                    disabled={busy}
-                    onChange={(e) => void setStatus(e.target.value as Status)}
-                  >
-                    {STATUSES.map((s) => (
-                      <option key={s} value={s}>
-                        {STATUS_LABEL[s]}
-                      </option>
-                    ))}
-                  </select>
-                  {me.role === "admin" && (
-                    <button
-                      className="btn btn-ghost px-2 text-rose-600 dark:text-rose-400"
-                      title="刪除訊息"
-                      onClick={() => void remove()}
+                <div className="flex items-center gap-1">
+                  <label className="letter-state">
+                    <span key={data.status} className="letter-state-mark" data-status={data.status} aria-hidden="true" />
+                    <select
+                      className="input w-auto"
+                      aria-label="狀態"
+                      value={data.status}
+                      aria-busy={busy}
+                      onChange={(e) => void setStatus(e.target.value as Status)}
                     >
+                      {STATUSES.map((s) => (
+                        <option key={s} value={s}>
+                          {STATUS_LABEL[s]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  {me.role === "admin" && (
+                    <button type="button" className="btn btn-ghost px-2" title="刪除訊息" onClick={() => void remove(data)}>
                       <Trash2 className="size-4" />
                     </button>
                   )}
                 </div>
-              </div>
-              <p className="letter-state" key={data.status}>
-                <span className="letter-state-mark" aria-hidden="true" />
-                目前狀態 · {STATUS_LABEL[data.status]}
+              </header>
+              <Contact detail={data} />
+              <p className="hint">
+                {data.identity.email_verified ? "會員 Email 已由網站後端驗證" : "聯絡資料由訪客自行填寫，尚未驗證"}
+                {data.identity.subject && `・會員 ${data.identity.subject}`}
               </p>
-              <p className="prose-message mt-5 border-t border-zinc-100 pt-4 dark:border-zinc-800">
-                {data.message || (
-                  <span className="text-zinc-500 dark:text-zinc-400">
-                    （沒有寫訊息）
-                  </span>
-                )}
+              {data.is_test && <span className="ai-stamp mt-2">安裝測試訊息</span>}
+              <p className="prose-message">
+                {data.message || <span className="text-zinc-500 dark:text-zinc-400">（沒有寫訊息）</span>}
               </p>
-              {data.form && <dl className="mt-4 grid gap-x-4 gap-y-2 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-[auto_1fr] dark:bg-zinc-800/60">{data.form.schema.fields.filter(f=>!['name','email','phone','company','message'].includes(f.key)).map(f=><div className="contents" key={f.id}><dt className="text-zinc-500">{f.label}</dt><dd className="break-words whitespace-pre-wrap">{typeof data.answers?.[f.id]==='boolean'?(data.answers[f.id]?'是':'否'):(f.type==='select'?f.options.find(o=>o.value===data.answers?.[f.id])?.label:undefined)??String(data.answers?.[f.id]??'—')}</dd></div>)}<dt className="hint">來源表單版本</dt><dd className="hint">v{data.form.version}</dd></dl>}
-              {!data.form && data.extra.length > 0 && (
-                <dl className="mt-4 grid gap-x-4 gap-y-2 rounded-lg bg-zinc-50 p-3 text-sm sm:grid-cols-[auto_1fr] dark:bg-zinc-800/60">
-                  {data.extra.map((field) => (
-                    <div key={field.name} className="contents">
-                      <dt className="font-mono text-xs leading-6 text-zinc-500 dark:text-zinc-400">
-                        {field.name}
-                      </dt>
-                      <dd className="break-words whitespace-pre-wrap">
-                        {field.value}
-                      </dd>
-                    </div>
-                  ))}
-                </dl>
-              )}
+              <Answers detail={data} />
             </section>
-            <FeedbackWorkflow detail={data} admin={me.role==="admin"} onClassified={reload}/>
-            <Notes
-              detail={data}
-              onChange={(next) => (next ? setData(next) : void reload())}
-            />
+            <Notes detail={data} onChange={(next) => (next ? setData(next) : void reload())} onDirty={setNoteDirty} />
+            {workflow && <Side detail={data} />}
           </div>
-          <aside className="flex flex-col gap-4">
-            <Side detail={data} />
+          <aside className="letter-column" aria-label="回信與來源">
+            <FeedbackWorkflow detail={data} admin={me.role === "admin"} onClassified={reload} onDirty={setReplyDirty} onShown={setWorkflow} />
+            {!workflow && <Side detail={data} />}
           </aside>
         </div>
       )}
+      {confirmDialog}
+      {leaveDialog}
     </PageBody>
   );
+}
+
+export function FeedbackDetailPage() {
+  const id = Number(useParams().id);
+  return <FeedbackDetailView key={id} id={id} />;
 }

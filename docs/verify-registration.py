@@ -130,6 +130,7 @@ def run(repo, browser, args):
   expect(p.get_by_role('button',name='拒絕 qa.rejected',exact=True)).to_be_disabled()
   p.get_by_label('qa.rejected 的拒絕原因',exact=True).fill('QA: team membership could not be verified')
   p.get_by_role('button',name='拒絕 qa.rejected',exact=True).click()
+  p.get_by_role('dialog',name='拒絕 qa.rejected 的申請？',exact=True).get_by_role('button',name='拒絕申請',exact=True).click()
   expect(p.get_by_text('已拒絕 qa.rejected。',exact=True)).to_be_visible()
   login(r,base,'qa.rejected');expect(r.get_by_role('alert')).to_contain_text('拒絕')
   assert rejected.request.get(base+'/api/auth/state').json()['user'] is None
@@ -168,7 +169,7 @@ def run(repo, browser, args):
   log.close();temp.cleanup()
 if __name__ == '__main__':
  parser=argparse.ArgumentParser(description=__doc__)
- parser.add_argument('--binary',type=Path,default=ROOT/'src/api/target/debug/feedback-inbox',help='Built Rust host binary; defaults to src/api/target/debug/feedback-inbox')
+ parser.add_argument('--binary',type=Path,default=ROOT/'target/debug/feedback-inbox',help='Built Rust host binary; defaults to target/debug/feedback-inbox')
  parser.add_argument('--port',type=int,default=0,help='Local port; default chooses an available port')
  parser.add_argument('--channel',default='chrome',help='Playwright browser channel; default uses installed Google Chrome')
  parser.add_argument('--output-dir',type=Path,default=ROOT/'docs/images',help='Directory for eight password-free screenshots')

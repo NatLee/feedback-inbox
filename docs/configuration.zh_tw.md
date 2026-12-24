@@ -24,8 +24,8 @@ flowchart LR
 
 打開 <http://127.0.0.1:8787>，第一次會請你建立管理員帳號。接著：
 
-1. 到「網站」新增網站，在「表單」調整欄位並發布。可直接分享現成連結；從其他網站送出時，先在「通知與負責人」加入精確來源。
-2. 在「發布與嵌入」複製包含目前欄位及版本的程式碼。以下是只使用基本欄位的相容 HTML 範例：
+1. 到「網站」新增網站，在「表單」調整欄位並發布。可直接分享現成連結；從其他網站送出時，先在「發布與來源」加入精確來源。
+2. 在同一個分頁複製包含目前欄位及版本的程式碼。以下是只使用基本欄位的相容 HTML 範例：
 
    ```html
    <form action="http://127.0.0.1:8787/f/你的表單代碼" method="post">
@@ -76,7 +76,7 @@ docker compose --profile mail up -d
 前面放一個有 HTTPS 的反向代理（Caddy、nginx…），然後設定：
 
 - `FI_PUBLIC_URL`：外部看到的網址。表單網址和通知信裡的連結用它組，是 https 時登入 cookie 會加 `Secure`。
-- `FI_TRUST_PROXY=true`：訪客的 IP 才會是對的（次數限制是照 IP 算的）。
+- 這個代理放在內建的 nginx 前面時，設 `ACCESS_TRUSTED_PROXIES=2`：表單和登入的次數限制照訪客的 IP 算，這個 IP 也會跟著訊息一起存。沒設的話，所有訪客看起來都是那個代理，共用同一份限制。
 - 每個網站的「允許的來源」填上自己的網址，別的網站就不能拿你的表單網址來送。
 
 ## 設定
@@ -92,15 +92,15 @@ docker compose --profile mail up -d
 | `ACCESS_GITHUB_CLIENT_ID`、`ACCESS_GITHUB_CLIENT_SECRET` | | GitHub 登入／綁定，沒設就不顯示可用 |
 | `ACCESS_GOOGLE_CLIENT_ID`、`ACCESS_GOOGLE_CLIENT_SECRET` | | Google 登入／綁定，沒設就不顯示可用 |
 | `FI_COOKIE_SECURE` | 看 `FI_PUBLIC_URL` | `true` / `false`，強制指定 cookie 要不要加 `Secure` |
-| `FI_TRUST_PROXY` | `false` | 前面有反向代理時設 `true`，訪客的 IP 改看 `X-Forwarded-For` |
-| `FI_RATE_LIMIT` | `10` | 同一個 IP 一分鐘最多送幾次表單，`0` 是不限制 |
+| `ACCESS_TRUSTED_PROXIES` | `0`；docker compose 為 `1` | 伺服器前面有幾層可信任的反向代理。訪客的 IP 看它們寫在 `X-Forwarded-For` 的位址，訪客自己加的不採用 |
+| `FI_RATE_LIMIT` | `10` | 同一個訪客 IP（IPv6 是同一個 /64）一分鐘最多送幾次表單，`0` 是不限制 |
 | `FI_SMTP_HOST` | | SMTP 伺服器。沒設就不寄通知信 |
 | `FI_SMTP_PORT` | 看 `FI_SMTP_TLS` | `starttls` 是 587、`tls` 是 465、`none` 是 25 |
 | `FI_SMTP_USERNAME`、`FI_SMTP_PASSWORD` | | SMTP 的帳號密碼 |
 | `FI_SMTP_FROM` | | 寄件人，例如 `Feedback Inbox <inbox@example.com>`。設了 `FI_SMTP_HOST` 就要設 |
 | `FI_SMTP_TLS` | `starttls` | `starttls`、`tls` 或 `none` |
 | `FI_AI_SECRET_KEY` | | 啟用 AI 與會員簽章時必填：`openssl rand -base64 32` 產生，和 SQLite 分開備份 |
-| `FI_AI_ALLOWED_OLLAMA_ORIGINS` | | 允許連線的 Ollama 來源，逗號分隔，例如 `http://127.0.0.1:11434` |
+| `FI_AI_ALLOWED_OLLAMA_ORIGINS` | `http://127.0.0.1:11434` | 允許連線的 Ollama 來源，逗號分隔。用 docker compose 時，主機上的 Ollama 是 `http://host.docker.internal:11434` |
 | `FI_AI_CONCURRENCY` | `2` | 同時進行的 AI 工作數，1–8 |
 | `FI_AI_AUTO_SEND_ENABLED` | `false` | 自動回覆的部署總開關；網站設定與核准規則仍然需要 |
 | `FI_DEMO_PASSWORD` | 隨機 | `feedback-inbox demo` 建立範例帳號時使用的密碼 |

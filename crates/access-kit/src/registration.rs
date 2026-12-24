@@ -2,23 +2,22 @@
 use crate::{
     credentials,
     crypto::{now, random, time},
+    hash_password,
     http::{no_store, parse_json},
-    AccessError, AccessKit, Principal, RegistrationUser, Role,
+    AccessError, AccessKit, ClientAddr, Principal, RegistrationUser, Role,
 };
-use argon2::{password_hash::SaltString, Argon2, PasswordHasher};
 use axum::{
     body::Bytes,
-    extract::{ConnectInfo, Extension, Path, Query, State},
+    extract::{Path, Query, State},
     http::{HeaderMap, StatusCode},
     response::Response,
     routing::{get, post},
     Router,
 };
-use rand_core::OsRng;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::{Row, SqliteConnection};
-use std::{collections::HashMap, net::SocketAddr};
+use std::collections::HashMap;
 
 pub(crate) fn router() -> Router<AccessKit> {
     Router::new()
@@ -152,19 +151,9 @@ struct RegisterBody {
     password: String,
     display_name: Option<String>,
 }
-pub(crate) async fn hash_password(password: String) -> Result<String, AccessError> {
-    tokio::task::spawn_blocking(move || {
-        Argon2::default()
-            .hash_password(password.as_bytes(), &SaltString::generate(&mut OsRng))
-            .map(|v| v.to_string())
-            .map_err(|_| AccessError::unavailable())
-    })
-    .await
-    .map_err(|_| AccessError::unavailable())?
-}
 async fn register(
     State(kit): State<AccessKit>,
-    peer: Option<Extension<ConnectInfo<SocketAddr>>>,
+    client: ClientAddr,
     h: HeaderMap,
     b: Bytes,
 ) -> Result<Response, AccessError> {
@@ -178,14 +167,7 @@ async fn register(
             "Sign out before registering another account",
         ));
     }
-    kit.public_rate(
-        format!(
-            "registration-peer:{}",
-            peer.map(|p| p.0 .0.ip().to_string())
-                .unwrap_or_else(|| "unknown-peer".into())
-        ),
-        5,
-    )?;
+    kit.rate("registration", &client.rate_key(), 5)?;
     let body: RegisterBody = parse_json(&h, &b)?;
     let username = body.username.trim().to_ascii_lowercase();
     if !(3..=64).contains(&username.len())

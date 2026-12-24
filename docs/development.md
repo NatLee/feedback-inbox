@@ -6,16 +6,16 @@ You need Rust (stable), Node 24 and pnpm. Development always uses `http://127.0.
 
 ```bash
 # Backend: http://127.0.0.1:8787
-cd src/api && ACCESS_PUBLIC_URL=http://127.0.0.1:5173 cargo run
+ACCESS_PUBLIC_URL=http://127.0.0.1:5173 cargo run
 
 # Frontend: http://127.0.0.1:5173, with /api and /f proxied to the backend
 cd src/web && pnpm install && pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 ```bash
-cd src/api && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked
 cd src/web && pnpm test && pnpm build                # build runs the tsc type check first; there is no separate lint command
-python docs/frontend_style_audit.py                  # frontend style rules: spacing, font weights, icon sizes
+python docs/frontend_style_audit.py                  # frontend style rules: spacing, font weights, text and icon sizes
 bash docs/smoke-test.sh http://127.0.0.1:8787   # one pass against an empty instance
 ```
 

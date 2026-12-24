@@ -10,17 +10,17 @@ import {
 } from "../components/TriageBoard";
 import { Empty, ErrorBanner, PageHeader } from "../components/ui";
 import { useUser } from "../context";
-import { useAsync } from "../lib/hooks";
+import { useAsync, useRefreshOnReturn } from "../lib/hooks";
 
 export function Dashboard() {
   const user = useUser();
   const { data, error, reload } = useAsync(() => api.stats(), []);
+  useRefreshOnReturn(reload);
   return (
     <PageBody>
       <PageHeader
         title={`${user.display_name}，你好`}
-        subtitle="收件、分流、留下處理進度。"
-        actions={
+                actions={
           <Link to="/inbox" className="btn btn-secondary">
             打開收件匣 <ArrowRight size={16} />
           </Link>
@@ -70,31 +70,31 @@ export function Dashboard() {
         <div className="triage-layout">
           <TriageBoard data={data} />
           <div className="triage-secondary">
-            <ArrivalCalendar data={data} />
+            <section className="card">
+              <div className="insight-heading recent-heading">
+                <div>
+                  <span className="eyebrow">新到的信</span>
+                  <h3>最近來信</h3>
+                </div>
+                <Link to="/inbox" className="btn btn-ghost">
+                  全部來信 <ArrowRight size={16} />
+                </Link>
+              </div>
+              {data.recent.length ? (
+                <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
+                  {data.recent.map((item) => (
+                    <FeedbackRow key={item.id} item={item} />
+                  ))}
+                </div>
+              ) : (
+                <Empty icon={Inbox} title="第一封來信，還在路上">
+                  表單有人送出後，這裡會顯示來信。可先到網站設定確認收件網址與必填欄位。
+                </Empty>
+              )}
+            </section>
             <SiteWorkload sites={data.sites} />
           </div>
-          <section className="card">
-            <div className="insight-heading recent-heading">
-              <div>
-                <span className="eyebrow">新到的信</span>
-                <h3>最近來信</h3>
-              </div>
-              <Link to="/inbox" className="btn btn-ghost">
-                全部來信 <ArrowRight size={16} />
-              </Link>
-            </div>
-            {data.recent.length ? (
-              <div className="divide-y divide-zinc-100 dark:divide-zinc-800">
-                {data.recent.map((item) => (
-                  <FeedbackRow key={item.id} item={item} />
-                ))}
-              </div>
-            ) : (
-              <Empty icon={Inbox} title="第一封來信，還在路上">
-                表單有人送出後，這裡會顯示來信。可先到網站設定確認收件網址與必填欄位。
-              </Empty>
-            )}
-          </section>
+          <ArrivalCalendar data={data} />
         </div>
       )}
     </PageBody>

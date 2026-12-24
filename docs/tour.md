@@ -6,25 +6,25 @@ The look is a "correspondence desk" in vermilion and cream paper: a fixed sideba
 
 ## Overview: which letter to open first
 
-The overview opens on the number of messages still waiting, and its primary button, 「從最舊的來信開始」 (start with the oldest message), takes you straight to the one that has waited longest. On the right, open messages are sorted into three envelopes: 7 days or more, 1–7 days, and under 24 hours. Waiting time is counted from arrival; it is not a response-time or SLA metric. Below are a 30-day arrival calendar split by the browser's time zone, the workload per site, and the latest messages. Clicking any number, date or site opens the inbox with the same filter applied.
+The overview opens on the number of messages still waiting, and its primary button, 「從最舊的來信開始」 (start with the oldest message), takes you straight to the one that has waited longest. On the right, open messages are sorted into three envelopes: 7 days or more, 1–7 days, and under 24 hours. Waiting time is counted from arrival; it is not a response-time or SLA metric. Below are the latest messages beside the workload per site, then a 30-day arrival calendar split by the browser's time zone. Clicking any number, date or site opens the inbox with the same filter applied.
 
-![Overview: open count, three waiting envelopes, 30-day calendar and site workload](images/screenshot-overview-light.png)
+![Overview: open count, three waiting envelopes, latest messages, site workload and 30-day calendar](images/screenshot-overview-light.png)
 
 ## Inbox: filter, bulk-edit, export
 
-Status tabs, site, date range and message age combine freely. Search, bulk status changes and CSV export all use the same filters and sort order.
+Search, site and message age are always at hand; date range, priority, category, reply state and test messages sit under 「更多篩選」 (More filters). They combine freely, stay in the URL, and are still there when you come back from a message. Bulk status changes and CSV export use the same filters and sort order.
 
 ![Inbox: status tabs, filters and CSV export](images/screenshot-inbox-light.png)
 
 ## Message: original text, contact details, handling history
 
-The original text sits on a sheet of letter paper stamped with its arrival date and number. Alongside it are the contact details, the status, notes that only colleagues can see, notification results, and a record of who changed what and when.
+The original text sits on a sheet of letter paper headed with the sender, arrival date and number, with one control for its status. Right below are the notes only colleagues can see and a record of who changed what and when, then the source and notification results. When AI or outgoing email is set up, the summary and the reply sit beside the letter, so you can read one while writing the other.
 
 ![Message text, status and team notes](images/screenshot-detail-light.png)
 
 ## Sites and forms
 
-Each site has its own form, origin restrictions, owners and notification settings. The form editor puts fields on the left and a live preview on the right; publishing creates a new version, and every message keeps the field version it was submitted with. The 「發布與嵌入」 (Publish and embed) tab offers a ready-made link plus iframe, HTML, JavaScript and backend examples.
+Each site has its own form, origin restrictions, owners and notification settings. The form editor lists the fields on the left, opens one at a time, and keeps a live preview on the right. A bar at the top says whether visitors already see what you see; publishing creates a new version, every message keeps the field version it was submitted with, and a published field you removed can be put back. The 「發布與來源」 (Publish and origins) tab has a ready-made link, iframe, HTML, JavaScript and backend examples, and the origins that may use them. Unsaved edits survive switching tabs, and leaving the page asks first.
 
 ![Form editor with live preview (synthetic settings)](images/forms-ai-builder.png)
 

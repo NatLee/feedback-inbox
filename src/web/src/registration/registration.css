@@ -8,7 +8,7 @@
 .registration-return, .registration-login-link { margin-top: 20px; font-size: 13px; line-height: 1.8; }
 .registration-return a, .registration-login-link a { text-decoration: underline; text-underline-offset: 4px; }
 .registration-login-link span { color: var(--desk-ink-muted); }
-.registration-admin { margin: 24px 0; padding: 24px; }
+.registration-admin { padding: 24px; }
 .registration-admin h2 { font-size: 20px; font-weight: 600; }
 .registration-admin h3 { font-size: 16px; font-weight: 600; }
 .registration-admin header p, .registration-admin .hint { line-height: 1.8; }

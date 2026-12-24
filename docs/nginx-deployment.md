@@ -2,9 +2,9 @@
 
 `docker compose up -d --build` starts nginx and the internal `feedback-inbox` API. Open **http://127.0.0.1:8787**. Only nginx publishes `${FI_PORT:-8787}`; the API keeps port `8787` on the Compose network and runs as UID 10001. The existing `feedback-inbox-data` volume remains mounted at `/app/data`.
 
-Copy `.env.example` to `.env` for overrides. `FI_PORT` changes both the public port and the default canonical URL. Set `ACCESS_PUBLIC_URL` to the exact browser origin, including a nonstandard port, when using another hostname or external HTTPS. The legacy `FI_PUBLIC_URL` remains supported. Either URL supplies the other when unset; explicitly configured values must have matching origins. Provider callbacks stay `/oauth/callback/github` and `/oauth/callback/google` on that same origin. External HTTPS termination is configured outside this Compose file; nginx does not trust caller-supplied forwarding headers.
+Copy `.env.example` to `.env` for overrides. `FI_PORT` changes both the public port and the default canonical URL. Set `ACCESS_PUBLIC_URL` to the exact browser origin, including a nonstandard port, when using another hostname or external HTTPS. The legacy `FI_PUBLIC_URL` remains supported. Either URL supplies the other when unset; explicitly configured values must have matching origins. Provider callbacks stay `/oauth/callback/github` and `/oauth/callback/google` on that same origin. External HTTPS termination is configured outside this Compose file; nginx appends its own peer to `X-Forwarded-For` and the API reads the entry that `ACCESS_TRUSTED_PROXIES` proxies back from the right (Compose default `1`), so a caller-supplied header has no effect. Set `ACCESS_TRUSTED_PROXIES=2` when another HTTPS proxy sits in front of this nginx; that proxy must also append to (or set) `X-Forwarded-For`, and nginx must not be reachable around it. The number must be exact: too high lets clients choose their address.
 
-nginx serves the built React assets, returns the SPA for client routes such as `/register`, and returns 404 for missing `/assets/` files. It proxies `/api`, `/oauth`, `/.well-known` and `/mcp` without stripping prefixes or rewriting queries. Host (including port), Origin, Authorization and Cookie are preserved. Forwarding headers are replaced with nginx's socket peer and scheme. HTTP/1.1, disabled request/response buffering and proxy timeouts of 300 seconds support MCP streaming. The global body limit is 16 MiB; application-specific limits still apply. Access logs record `$uri`, never OAuth query strings.
+nginx serves the built React assets, returns the SPA for client routes such as `/register`, and returns 404 for missing `/assets/` files. It proxies `/api`, `/oauth`, `/.well-known` and `/mcp` without stripping prefixes or rewriting queries. Host (including port), Origin, Authorization and Cookie are preserved. `X-Forwarded-For` gains nginx's socket peer at the end; the other forwarding headers are replaced with nginx's own values. HTTP/1.1, disabled request/response buffering and proxy timeouts of 300 seconds support MCP streaming. The global body limit is 16 MiB; application-specific limits still apply. Access logs record `$uri`, never OAuth query strings.
 
 Check the proxy and application separately:
 
@@ -18,7 +18,7 @@ docker compose ps
 docker compose logs --tail=50 nginx
 ```
 
-`/healthz` checks nginx itself; `/api/health` reaches the real backend. Preserve the named data volume during upgrades: `docker compose down` stops services, while `docker compose down -v` deletes the database and is only appropriate for disposable test deployments.
+`/healthz` checks nginx itself; `/api/health` reaches the real backend, and the container health check uses it, so `docker compose ps` shows the nginx service as unhealthy when the API is down. Ollama on the Docker host is reachable at `http://host.docker.internal:11434`, on Linux too, once that origin is in `FI_AI_ALLOWED_OLLAMA_ORIGINS`. Preserve the named data volume during upgrades: `docker compose down` stops services, while `docker compose down -v` deletes the database and is only appropriate for disposable test deployments.
 
 The Dockerfile has three runnable targets: `runtime` (API only), `frontend` (nginx + built React), and final/default `standalone` (the original nonroot API + static files). Existing direct builds remain supported:
 
@@ -28,7 +28,7 @@ docker build -t feedback-inbox:standalone .
 
 Compose builds the two smaller deployment targets explicitly. The backend remains reachable to other services on the Compose network, rather than through a published host port. Application authorization and registration policy remain enforced by the backend.
 
-Public `/f/` form, submission and thanks routes also proxy to the API. Compose defaults `FI_TRUST_PROXY=true` because nginx overwrites X-Forwarded-For; this preserves visitor form rate limiting without trusting caller-injected addresses. The optional mailpit profile remains available via `docker compose --profile mail up -d`; its UI binds to 127.0.0.1:8025 by default. Set the existing FI_SMTP variables to use it.
+Public `/f/` form, submission and thanks routes also proxy to the API. The visitor address resolved above limits form submissions and is stored with each message (the inbox shows it; REST and MCP leave it out). The optional mailpit profile remains available via `docker compose --profile mail up -d`; its UI binds to 127.0.0.1:8025 by default. Set the existing FI_SMTP variables to use it.
 
 Proxy semantics follow the [nginx proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass) and the path-only access format uses the [nginx log module](https://nginx.org/en/docs/http/ngx_http_log_module.html#log_format).
 

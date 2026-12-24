@@ -36,7 +36,7 @@ One Docker Compose file starts everything, and the data stays in a single SQLite
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/images/screenshot-overview-light.png"><img src="docs/images/gallery/overview.webp" alt="Overview: open count, three waiting envelopes, 30-day calendar and site workload" width="100%"></a>
+      <a href="docs/images/screenshot-overview-light.png"><img src="docs/images/gallery/overview.webp" alt="Overview: open count, three waiting envelopes, latest messages and site workload" width="100%"></a>
       <br><b>Overview</b><br>How many messages wait, and which to open first
     </td>
     <td width="50%" valign="top">
@@ -100,7 +100,7 @@ Next: [connecting your own form](docs/configuration.md#quick-start), [notificati
 | [API and webhooks](docs/api.md) | Request and payload formats |
 | [Changelog](CHANGELOG.md) | What changed between versions |
 
-The forms and AI, access, nginx and API pages are written in Traditional Chinese.
+The forms and AI, access and API pages are written in Traditional Chinese.
 
 ## License
 

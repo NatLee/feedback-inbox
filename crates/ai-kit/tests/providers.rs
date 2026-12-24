@@ -19,6 +19,7 @@ struct Fixture {
     status: StatusCode,
     delay: u64,
     captured: Arc<Mutex<Vec<(String, HeaderMap, Value)>>>,
+    id_header: &'static str,
 }
 async fn handler(
     State(s): State<Fixture>,
@@ -34,7 +35,7 @@ async fn handler(
     tokio::time::sleep(Duration::from_millis(s.delay)).await;
     (
         s.status,
-        [("retry-after", "7"), ("x-request-id", "fixture-request")],
+        [("retry-after", "7"), (s.id_header, "fixture-request")],
         s.body,
     )
 }
@@ -43,11 +44,20 @@ async fn fixture(
     status: StatusCode,
     delay: u64,
 ) -> (url::Url, Fixture, tokio::task::JoinHandle<()>) {
+    fixture_with_id(body, status, delay, "x-request-id").await
+}
+async fn fixture_with_id(
+    body: Value,
+    status: StatusCode,
+    delay: u64,
+    id_header: &'static str,
+) -> (url::Url, Fixture, tokio::task::JoinHandle<()>) {
     let s = Fixture {
         body: body.to_string(),
         status,
         delay,
         captured: Default::default(),
+        id_header,
     };
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/", listener.local_addr().unwrap())
@@ -67,6 +77,7 @@ fn request() -> CompletionRequest {
         max_output_tokens: 128,
         timeout_ms: 1000,
         request_id: "test-1".into(),
+        effort: None,
     }
 }
 fn success(kind: ProviderKind, content: &str) -> Value {
@@ -307,4 +318,142 @@ async fn redirect_never_reaches_second_destination() {
     assert!(captured.captured.lock().unwrap().is_empty());
     redirect.abort();
     other.abort();
+}
+
+async fn anthropic(
+    body: Value,
+    status: StatusCode,
+    request: CompletionRequest,
+) -> (Result<CompletionResult, AiError>, Fixture) {
+    let (base_url, fixture, task) = fixture_with_id(body, status, 0, "request-id").await;
+    let client = AiClient::new(
+        ProviderConfig {
+            kind: ProviderKind::Anthropic,
+            base_url,
+            model: "configured-model".into(),
+        },
+        Some(SecretString::new("private-key")),
+    )
+    .unwrap();
+    let result = client.complete(request).await;
+    task.abort();
+    (result, fixture)
+}
+#[tokio::test]
+async fn anthropic_rejections_keep_status_type_and_request_id_but_not_the_message() {
+    for (status, ty, kind, retryable) in [
+        (404, "not_found_error", AiErrorKind::InvalidRequest, false),
+        (
+            400,
+            "invalid_request_error",
+            AiErrorKind::InvalidRequest,
+            false,
+        ),
+        (
+            401,
+            "authentication_error",
+            AiErrorKind::Authentication,
+            false,
+        ),
+        (429, "rate_limit_error", AiErrorKind::RateLimited, true),
+        (
+            529,
+            "overloaded_error",
+            AiErrorKind::ProviderUnavailable,
+            true,
+        ),
+    ] {
+        let body =
+            json!({"type":"error","error":{"type":ty,"message":"echoes private prompt text"}});
+        let error = anthropic(body, StatusCode::from_u16(status).unwrap(), request())
+            .await
+            .0
+            .unwrap_err();
+        assert_eq!(error.kind, kind);
+        assert_eq!(error.status, Some(status));
+        assert_eq!(error.provider_error_type.as_deref(), Some(ty));
+        assert_eq!(
+            error.provider_request_id.as_deref(),
+            Some("fixture-request")
+        );
+        assert_eq!(error.is_retryable(), retryable, "{ty}");
+        assert!(!format!("{error:?}").contains("private"));
+    }
+    let free_text = json!({"error":{"type":"private prompt text"}});
+    let error = anthropic(free_text, StatusCode::BAD_REQUEST, request())
+        .await
+        .0
+        .unwrap_err();
+    assert_eq!(error.provider_error_type, None);
+}
+#[tokio::test]
+async fn anthropic_reads_the_last_text_block_after_thinking() {
+    let mut body = success(ProviderKind::Anthropic, r#"{"category":"support"}"#);
+    body["content"] = json!([
+        {"type":"thinking","thinking":"","signature":"x"},
+        {"type":"text","text":"Checking the message first."},
+        {"type":"text","text":"{\"category\":\"support\"}"}
+    ]);
+    let mut q = request();
+    q.effort = Some(Effort::Low);
+    let (result, fixture) = anthropic(body, StatusCode::OK, q).await;
+    let result = result.unwrap();
+    assert_eq!(result.output, json!({"category":"support"}));
+    assert_eq!(
+        result.provider_request_id.as_deref(),
+        Some("fixture-request")
+    );
+    let captured = fixture.captured.lock().unwrap();
+    assert_eq!(captured[0].2["output_config"]["effort"], "low");
+}
+#[tokio::test]
+async fn schema_enforcement_failure_is_invalid_output_that_may_be_retried() {
+    let body = json!({"id":"m","stop_reason":"schema_enforcement_failed","content":[{"type":"text","text":"{\"cat"}]});
+    let error = anthropic(body, StatusCode::OK, request())
+        .await
+        .0
+        .unwrap_err();
+    assert_eq!(error.kind, AiErrorKind::InvalidOutput);
+    assert_eq!(
+        error.provider_error_type.as_deref(),
+        Some("schema_enforcement_failed")
+    );
+    assert_eq!(
+        error.provider_request_id.as_deref(),
+        Some("fixture-request")
+    );
+    assert!(error.is_retryable());
+    let mismatch = success(ProviderKind::Anthropic, r#"{"category":"refund"}"#);
+    let error = anthropic(mismatch, StatusCode::OK, request())
+        .await
+        .0
+        .unwrap_err();
+    assert_eq!(error.kind, AiErrorKind::InvalidOutput);
+    assert!(!error.is_retryable());
+}
+#[tokio::test]
+async fn effort_is_sent_only_when_set_and_only_to_anthropic() {
+    let body = success(ProviderKind::Anthropic, r#"{"category":"support"}"#);
+    let (_, fixture) = anthropic(body, StatusCode::OK, request()).await;
+    assert!(fixture.captured.lock().unwrap()[0].2["output_config"]
+        .get("effort")
+        .is_none());
+    let (base_url, fixture, task) = fixture_with_id(json!({}), StatusCode::OK, 0, "id").await;
+    let client = AiClient::new(
+        ProviderConfig {
+            kind: ProviderKind::Ollama,
+            base_url,
+            model: "fixture".into(),
+        },
+        None,
+    )
+    .unwrap();
+    let mut q = request();
+    q.effort = Some(Effort::Medium);
+    assert_eq!(
+        client.complete(q).await.unwrap_err().kind,
+        AiErrorKind::UnsupportedCapability
+    );
+    assert!(fixture.captured.lock().unwrap().is_empty());
+    task.abort();
 }

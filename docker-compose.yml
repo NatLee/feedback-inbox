@@ -6,6 +6,11 @@ services:
     image: feedback-inbox:runtime
     container_name: feedback-inbox
     restart: unless-stopped
+    # 停止時讓進行中的寄信和分析做完，不要等到重開後才接手
+    stop_grace_period: 60s
+    # Linux 上也能用 http://host.docker.internal:11434 連到主機的 Ollama
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     expose:
       - "8787"
     volumes:
@@ -21,8 +26,8 @@ services:
       ACCESS_GITHUB_CLIENT_SECRET: ${ACCESS_GITHUB_CLIENT_SECRET:-}
       ACCESS_GOOGLE_CLIENT_ID: ${ACCESS_GOOGLE_CLIENT_ID:-}
       ACCESS_GOOGLE_CLIENT_SECRET: ${ACCESS_GOOGLE_CLIENT_SECRET:-}
-      # 前面有反向代理時設 true，訪客的 IP 才會是對的
-      FI_TRUST_PROXY: ${FI_TRUST_PROXY:-true}
+      # 前面有幾層反向代理，訪客的 IP 才會是對的：內建的 nginx 算一層，外面再放一層 HTTPS 代理就設 2
+      ACCESS_TRUSTED_PROXIES: ${ACCESS_TRUSTED_PROXIES:-1}
       # 同一個 IP 一分鐘最多送幾次表單（預設 10，0 是不限制）
       FI_RATE_LIMIT: ${FI_RATE_LIMIT:-}
       # Optional AI / trusted identity; no provider runs until an admin enables a site.
@@ -51,7 +56,8 @@ services:
     ports:
       - "${FI_PORT:-8787}:80"
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/healthz"]
+      # 經過 nginx 問 API：後端沒回應時也要顯示不健康
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/api/health"]
       interval: 10s
       timeout: 3s
       retries: 3

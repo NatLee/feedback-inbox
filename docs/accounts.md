@@ -4,7 +4,7 @@ English | [繁體中文](accounts.zh_tw.md) · [Back to the README](../README.md
 
 ## First sign-in and creating the administrator
 
-On a blank install, the home page, the sign-in page and every page that needs a session redirect to `/first-login`. Enter a username of 3–32 letters, digits or `. _ -`, an optional display name, and a password of 8–200 characters with confirmation, then press 「建立管理員」 (Create administrator) to enter the workspace as the new administrator. If the passwords do not match, no request is sent.
+On a blank install, the home page, the sign-in page and every page that needs a session redirect to `/first-login`. Enter a username of 3–64 letters, digits or `. _ -`, an optional display name of up to 100 characters, and a password of 8–200 characters with confirmation, then press 「建立管理員」 (Create administrator) to enter the workspace as the new administrator. If the passwords do not match, no request is sent.
 
 This page exists only to create the first administrator. An install that already has accounts shows `/login` instead; other members are added by an administrator or apply on their own, depending on the registration setting. If another administrator finishes setup first, a stale page switches to sign-in automatically. A legitimate same-site OAuth authorization flow resumes once the account is created.
 

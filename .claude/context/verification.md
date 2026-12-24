@@ -2,7 +2,23 @@ How this repository is verified, the last recorded results, and the tooling quir
 
 # Verification
 
-## Suites and last results (2026-12-09, after the 8–200 password rule)
+## Latest round (2026-12-25, UI round)
+
+Run at the repository root on macOS: `cargo fmt --all --check`, both clippy commands and `cargo test --workspace --locked` (123 passed: app 86, the rest access-kit and ai-kit); `pnpm test` (23 files, 117 passed) and `pnpm build`; `docs/frontend_style_audit.py`; `docs/smoke-test.sh`; `snapshot.py --check`. `cargo test -p access-kit --all-features` was not re-run.
+
+Real Chrome 159, throwaway instances: every README image was re-captured with the scripts below (`first-login-*` with an ad-hoc script, `forms-ai-*` with a copy of `verify-forms-ai.py` pointed at native ports, a local Ollama fixture and an SMTP sink with Mailpit's message API). `access-login-unconfigured.png` and the SVG covers were left as they were. Also checked by hand-written scripts: the hosted form's external redirect, including a second cross-origin hop; text contrast (AA) and computed spacing on every screen in both themes; dialog focus, trap and return; the app over plain HTTP on a non-localhost name.
+
+A binary copied over a previously run file on macOS is killed on start (`Killed: 9`, stale signature). Remove the old file first.
+
+## Shared kits and Compose round (2026-12-25, later)
+
+After the kit update: `cargo test --workspace --locked` 166 passed, `cargo test -p access-kit --all-features --locked` 69 passed, `pnpm test` 119 passed, fmt, both clippy commands, `pnpm build`, the style audit and both snapshot checks clean. Compose, built and run through nginx under a throwaway project: `docs/smoke-test.sh`; two visitors with separate form limits and their own stored address; forged `X-Forwarded-For` ignored for the form and sign-in limits; nginx turns unhealthy when the API stops; gzip, cache headers and the missing-asset 404. `access-*` images, `access-workflow.webm` and `docs/access-qa.json` were retaken with `capture-access.py --mock-providers`. No paid provider was called, so the Claude effort setting is covered by unit and fixture tests only.
+
+## Merge of the shipped panic-safety fix and the short README (2026-12-25)
+
+fmt, both clippy commands, `cargo test --workspace --locked` (170 passed), `cargo test -p access-kit --all-features --locked` (69 passed), `pnpm test` (119 passed), `pnpm build`, the style audit and both snapshot checks are clean. The shipped fix tested that the old login limiter survives a poisoned lock; that limiter is gone. `access_kit::LoginGuard` recovers the same way (`crates/access-kit/src/limits.rs`), but no test poisons its lock: it is private to the kit, and the kit is a shared snapshot. `poisoned_lock_preserves_the_rate_limit` still covers the form limiter. `docs/smoke-test.sh` and the complete forms / AI browser flow passed on the merged build; `forms-ai-policy.png` and all six gallery pictures were redone.
+
+## Suites and earlier results (2026-12-09, after the 8–200 password rule)
 
 | Command | Where | Result |
 |---|---|---|
@@ -26,7 +42,7 @@ All need Python with Playwright and a Chromium or Chrome binary. None stores cre
 
 | Script | Produces | Needs |
 |---|---|---|
-| `docs/capture-screenshots.py` | `screenshot-*.png` (the site image opens the 「通知與負責人」 tab and is full-page, matching its README caption) | a running demo-seeded instance; `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME` |
+| `docs/capture-screenshots.py` | `screenshot-*.png` (the site image opens `?tab=people`, 「通知與負責人」, and is full-page, matching its README caption) | a running demo-seeded instance; `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME` |
 | `docs/capture-workflow.py` | `workflow-01..03.png`, `feature-motion.webm` | the same instance plus `DEMO_DATABASE_PATH` (its SQLite file: the script restores the message it edits, timestamps included); video needs an ffmpeg that Playwright accepts |
 | `docs/verify-insights.py` | assertions only | `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME` |
 | `docs/verify-registration.py --binary <path> [--port N] [--channel C] [--output-dir D]` | `registration-*.png` | starts its own instance from the built binary; `--channel` defaults to `chrome` (an installed Google Chrome) |
@@ -41,7 +57,7 @@ Quirks met on the development machine:
 - Video recording failed with "Video rendering requires ffmpeg" because the cached Playwright ffmpeg did not match the installed driver. Workaround without downloading: a private `PLAYWRIGHT_BROWSERS_PATH` whose expected `ffmpeg-<rev>/ffmpeg-mac` is a symlink to a system ffmpeg.
 - Run Python with `PYTHONDONTWRITEBYTECODE=1`, otherwise `docs/__pycache__/` appears in the working tree.
 - The capture scripts import `assert_computed_styles` from the style audit, so a style regression fails the capture as well.
-- Building what `capture-access.py` needs, offline and without debug info (`CARGO_PROFILE_DEV_DEBUG=0`): in `src/api`, `cargo build --offline --locked --features access-kit/test-support --bin feedback-inbox --example access_probe` (the probe is `src/api/examples/access_probe.rs`, using the official Rust MCP SDK); in `crates/access-kit`, `cargo build --offline --features test-support --example mock_provider`, then run it as `mock_provider 127.0.0.1:<port>`. `crates/access-kit` has no lockfile: copy `src/api/Cargo.lock` in for the build, point `CARGO_TARGET_DIR` at `src/api/target` to reuse compiled crates, and delete the copied lockfile afterwards. Copy the binaries out and `cargo clean` before capturing.
+- Building what `capture-access.py` needs, without debug info (`CARGO_PROFILE_DEV_DEBUG=0`), at the repository root: `cargo build --locked --features access-kit/test-support --bin feedback-inbox --example access_probe` (the probe is `src/api/examples/access_probe.rs`, using the official Rust MCP SDK) and `cargo build --locked -p access-kit --features test-support --example mock_provider`, then run it as `mock_provider 127.0.0.1:<port>`. Copy the binaries out before `cargo clean`.
 - Start throwaway instances with `FI_BIND`, `FI_DATA_DIR`, `FI_STATIC_DIR` (the built `src/web/dist`), matching `FI_PUBLIC_URL` / `ACCESS_PUBLIC_URL`, a raised `FI_RATE_LIMIT`, and throwaway `FI_AI_SECRET_KEY` and `FI_DEMO_PASSWORD` values; seed with `feedback-inbox demo`. Never point a script at a database holding real data.
 
 ## README and docs checks
@@ -53,7 +69,7 @@ diff <(grep -o 'docs/images/[A-Za-z0-9._-]*' README.md) <(grep -o 'docs/images/[
 grep -oh 'docs/[A-Za-z0-9._/-]*' README.md README.zh_tw.md | sort -u | while read -r p; do [ -e "$p" ] || echo "missing: $p"; done
 ```
 
-The README gallery uses 1200x750 WebP crops in `docs/images/gallery/`, each linking to its full-size PNG. After re-capturing a screenshot, redo its crop, for example `magick screenshot-inbox-light.png -crop 1440x900+0+0 +repage -resize 1200x750 -quality 82 gallery/inbox.webp` (`ai-suggestion.webp` is `850x531+262+664` of `forms-ai-detail.png`).
+The README gallery uses 1200x750 WebP crops in `docs/images/gallery/`, each linking to its full-size PNG. After re-capturing a screenshot, redo its crop, for example `magick screenshot-inbox-light.png -crop 1440x900+0+0 +repage -resize 1200x750 -quality 82 gallery/inbox.webp` (`ai-suggestion.webp` is not a crop: the AI card is narrow at 1440px, so it is captured at a 1050px viewport, clipped to 760x475 around the card, with a device scale factor of 1200/760).
 
 On 2026-12-08, before the README was split into `docs/`, both READMEs had the same 22 headings, the same 52 local links and images in the same order, identical environment-variable tables, and no missing paths.
 
@@ -68,10 +84,9 @@ On 2026-12-08, before the README was split into `docs/`, both READMEs had the sa
 
 ## Not verified
 
-- Docker and Docker Compose paths (image build, nginx proxy) in the December rounds.
 - Provider sign-in with real GitHub / Google credentials and real callback domains (only the loopback mock provider is exercised).
 - `docs/verify-forms-ai.py` and `docs/verify-forms-ai-restart.py` as-is (they need the Docker Compose stack, Mailpit and fixed ports outside the ranges used on the owner's machine).
-- `docs/forms-ai-*-results.json` and `docs/themed-motion-style-audit.json` were not regenerated and describe earlier runs (`docs/access-qa.json` is from the 2026-12-08 run).
+- `docs/forms-ai-*-results.json` and `docs/themed-motion-style-audit.json` were not regenerated and describe earlier runs (`docs/access-qa.json` is from the 2026-12-25 run).
 - Real SMTP delivery, real third-party webhooks and paid AI providers are not exercised by any recorded verification; tests use local fixtures.
 - CI on the hosting account (blocked by a billing limit).
 - The English README was not reviewed by a native speaker.

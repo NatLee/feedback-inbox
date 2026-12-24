@@ -29,7 +29,7 @@ impl Fixture {
             ),
             public_origin: Some(origin.unwrap_or_else(|| "https://service.example.invalid".into())),
             cookie_secure: false,
-            trust_proxy: false,
+            clients: access_kit::ClientResolver::default(),
             rate_limit: 0,
             smtp: None,
             workflow: Default::default(),

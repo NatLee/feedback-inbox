@@ -36,7 +36,7 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <a href="docs/images/screenshot-overview-light.png"><img src="docs/images/gallery/overview.webp" alt="總覽：待處理封數、三個等待信封、30 天日曆與網站負載" width="100%"></a>
+      <a href="docs/images/screenshot-overview-light.png"><img src="docs/images/gallery/overview.webp" alt="總覽：待處理封數、三個等待信封、最近來信與網站負載" width="100%"></a>
       <br><b>總覽</b><br>還有幾封在等，今天先拆哪一封
     </td>
     <td width="50%" valign="top">

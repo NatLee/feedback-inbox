@@ -14,10 +14,17 @@ use oauth2::{
 };
 use openidconnect::{
     core::{CoreAuthenticationFlow, CoreClient, CoreProviderMetadata},
-    AccessTokenHash, IssuerUrl, Nonce, Scope, TokenResponse as _,
+    AccessTokenHash, ClaimsVerificationError, IssuerUrl, Nonce, Scope, TokenResponse as _,
 };
 use serde_json::{json, Value};
 use sqlx::Row;
+use std::{
+    sync::PoisonError,
+    time::{Duration, Instant},
+};
+
+pub(crate) type CachedMetadata = (Instant, CoreProviderMetadata);
+const METADATA_TTL: Duration = Duration::from_secs(3600);
 fn provider<'a>(
     kit: &'a AccessKit,
     name: &str,
@@ -125,12 +132,29 @@ async fn provider_request(
     *result.headers_mut().ok_or_else(AccessError::unavailable)? = headers;
     result.body(bytes).map_err(|_| AccessError::unavailable())
 }
-async fn google_metadata(kit: &AccessKit) -> Result<CoreProviderMetadata, AccessError> {
+/// Discovery document and signing keys, kept for an hour unless `refetch` is set.
+async fn google_metadata(
+    kit: &AccessKit,
+    refetch: bool,
+) -> Result<CoreProviderMetadata, AccessError> {
+    let cached = kit
+        .0
+        .google
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .clone()
+        .filter(|(at, _)| !refetch && at.elapsed() < METADATA_TTL);
+    if let Some((_, metadata)) = cached {
+        return Ok(metadata);
+    }
     let issuer = IssuerUrl::new(endpoint(kit, "google", "issuer"))
         .map_err(|_| AccessError::unavailable())?;
-    CoreProviderMetadata::discover_async(issuer, &BoundedHttp::new(kit))
+    let metadata = CoreProviderMetadata::discover_async(issuer, &BoundedHttp::new(kit))
         .await
-        .map_err(|_| AccessError::unavailable())
+        .map_err(|_| AccessError::unavailable())?;
+    *kit.0.google.lock().unwrap_or_else(PoisonError::into_inner) =
+        Some((Instant::now(), metadata.clone()));
+    Ok(metadata)
 }
 pub(crate) async fn start(
     kit: &AccessKit,
@@ -158,7 +182,7 @@ pub(crate) async fn start(
     };
     let browser = authorization::browser(h).unwrap_or_else(random);
     let bh = hash(&browser);
-    kit.public_rate(format!("provider:{bh}"), 10)?;
+    kit.rate("provider-browser", &bh, 10)?;
     let pending:i64=sqlx::query_scalar("SELECT COUNT(*) FROM access_provider_flows WHERE expires_at>? AND used_at IS NULL AND browser_hash=?").bind(now()).bind(&bh).fetch_one(&kit.0.db).await?;
     let all: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM access_provider_flows WHERE expires_at>? AND used_at IS NULL",
@@ -198,7 +222,7 @@ pub(crate) async fn start(
             .0
     } else {
         let client = CoreClient::from_provider_metadata(
-            google_metadata(kit).await?,
+            google_metadata(kit, false).await?,
             ClientId::new(p.id.clone()),
             Some(ClientSecret::new(p.secret.clone())),
         )
@@ -206,16 +230,18 @@ pub(crate) async fn start(
         .set_redirect_uri(RedirectUrl::new(callback).map_err(|_| AccessError::unavailable())?);
         let state_copy = state.clone();
         let nonce_copy = nonce.clone();
-        client
+        let mut request = client
             .authorize_url(
                 CoreAuthenticationFlow::AuthorizationCode,
                 move || CsrfToken::new(state_copy),
                 move || Nonce::new(nonce_copy),
             )
-            .add_scope(Scope::new("openid".into()))
-            .set_pkce_challenge(challenge)
-            .url()
-            .0
+            .add_scope(Scope::new("openid".into()));
+        if signup {
+            // The name shown to the reviewing administrator; sign-in does not need it.
+            request = request.add_scope(Scope::new("profile".into()));
+        }
+        request.set_pkce_challenge(challenge).url().0
     };
     sqlx::query("INSERT INTO access_provider_flows(state_hash,provider,purpose,user_id,session_binding,browser_hash,verifier,nonce,next_path,expires_at)VALUES(?,?,?,?,?,?,?,?,?,?)").bind(hash(&state)).bind(name).bind(if link{"link"}else if signup{"signup"}else{"login"}).bind(session.as_ref().map(|s|s.principal.user_id)).bind(session.as_ref().map(session_binding)).bind(bh).bind(verifier).bind(nonce).bind(next.unwrap_or(kit.0.host.paths().connections)).bind(now()+300).execute(&kit.0.db).await?;
     let mut response = if link {
@@ -228,13 +254,35 @@ pub(crate) async fn start(
         .insert("set-cookie", authorization::browser_cookie(kit, &browser)?);
     Ok(response)
 }
-async fn subject(
+struct Identity {
+    subject: String,
+    /// Chosen by the account holder: for people to read, never for matching.
+    label: Option<String>,
+}
+/// Untrusted provider text as one line of at most 64 visible characters.
+fn label(text: &str) -> Option<String> {
+    let visible = text
+        .chars()
+        .map(|c| if c.is_whitespace() { ' ' } else { c })
+        .filter(|c| {
+            // Control, zero-width, bidirectional and other invisible format characters.
+            !c.is_control()
+                && !matches!(*c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{180e}' | '\u{feff}'
+                    | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}'
+                    | '\u{fff9}'..='\u{fffb}' | '\u{e0000}'..='\u{e007f}')
+        })
+        .collect::<String>();
+    let line = visible.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short = line.chars().take(64).collect::<String>();
+    Some(short.trim().to_owned()).filter(|s| !s.is_empty())
+}
+async fn identity(
     kit: &AccessKit,
     name: &str,
     code: &str,
     verifier: String,
     nonce: String,
-) -> Result<String, AccessError> {
+) -> Result<Identity, AccessError> {
     let p = provider(kit, name)?;
     let callback = kit.0.config.url(&format!("/oauth/callback/{name}"));
     if name == "github" {
@@ -280,14 +328,18 @@ async fn subject(
         }
         let user: Value =
             serde_json::from_slice(response.body()).map_err(|_| AccessError::unavailable())?;
-        user["id"]
+        let subject = user["id"]
             .as_u64()
             .filter(|id| *id > 0)
             .map(|id| id.to_string())
-            .ok_or_else(AccessError::unavailable)
+            .ok_or_else(AccessError::unavailable)?;
+        Ok(Identity {
+            subject,
+            label: user["login"].as_str().and_then(label),
+        })
     } else {
         let client = CoreClient::from_provider_metadata(
-            google_metadata(kit).await?,
+            google_metadata(kit, false).await?,
             ClientId::new(p.id.clone()),
             Some(ClientSecret::new(p.secret.clone())),
         )
@@ -301,12 +353,24 @@ async fn subject(
             .await
             .map_err(|_| AccessError::unavailable())?;
         let id_token = token.id_token().ok_or_else(AccessError::unavailable)?;
-        let verifier = client.id_token_verifier();
-        let claims = id_token
-            .claims(&verifier, &Nonce::new(nonce))
-            .map_err(|_| {
-                AccessError::bad("access_denied", "Provider identity could not be verified")
-            })?;
+        let nonce = Nonce::new(nonce);
+        let refreshed;
+        let mut verifier = client.id_token_verifier();
+        if matches!(
+            id_token.claims(&verifier, &nonce),
+            Err(ClaimsVerificationError::SignatureVerification(_))
+        ) {
+            // The provider may have rotated its keys since they were cached.
+            refreshed = CoreClient::from_provider_metadata(
+                google_metadata(kit, true).await?,
+                ClientId::new(p.id.clone()),
+                Some(ClientSecret::new(p.secret.clone())),
+            );
+            verifier = refreshed.id_token_verifier();
+        }
+        let claims = id_token.claims(&verifier, &nonce).map_err(|_| {
+            AccessError::bad("access_denied", "Provider identity could not be verified")
+        })?;
         if let Some(expected) = claims.access_token_hash() {
             let actual = AccessTokenHash::from_token(
                 token.access_token(),
@@ -326,7 +390,13 @@ async fn subject(
         if sub.is_empty() || sub.len() > 255 {
             return Err(AccessError::denied());
         }
-        Ok(sub.to_owned())
+        Ok(Identity {
+            subject: sub.to_owned(),
+            label: claims
+                .name()
+                .and_then(|names| names.get(None))
+                .and_then(|n| label(n.as_str())),
+        })
     }
 }
 pub(crate) async fn callback(
@@ -353,7 +423,7 @@ pub(crate) async fn callback(
   let changed=sqlx::query("UPDATE access_provider_flows SET used_at=?,verifier='',nonce='' WHERE state_hash=? AND used_at IS NULL AND expires_at>?").bind(now()).bind(hash(state)).bind(now()).execute(&kit.0.db).await?.rows_affected();if changed!=1{return Err(AccessError::bad("state_invalid","Sign-in state was already used"));}
   if params.contains_key("error"){return Err(AccessError::denied());}
   let code=params.get("code").filter(|v|!v.is_empty()&&v.len()<=2048).ok_or_else(||AccessError::bad("access_denied","Provider denied sign-in"))?;
-  let subject=subject(kit,name,code,row.get("verifier"),row.get("nonce")).await?;
+  let Identity{subject,label}=identity(kit,name,code,row.get("verifier"),row.get("nonce")).await?;
   if link{
    let user:i64=row.get("user_id");if kit.0.host.active_principal(user).await?.is_none(){return Err(AccessError::bad("account_unavailable","Account is not active"));}
    let exists=sqlx::query("SELECT user_id,subject FROM access_identities WHERE provider=? AND (subject=? OR user_id=?)").bind(name).bind(&subject).bind(user).fetch_optional(&kit.0.db).await?;
@@ -363,8 +433,8 @@ pub(crate) async fn callback(
    authorization::redirect(kit.0.host.paths().connections)
   }else if signup {
    let username=format!("{name}_{}", &random()[..16]);
-   let display=format!("{name} {}", &random()[..6]);
-   let password=crate::registration::hash_password(random()).await?;
+   let display=label.unwrap_or_else(||format!("{name} {}", &random()[..6]));
+   let password=crate::hash_password(random()).await?;
    let (user,status)=crate::registration::create(kit,name,Some(&subject),username,display,password).await?;
    if status=="pending" { authorization::redirect(&format!("{}?registration=pending",kit.0.host.paths().login)) } else {
     let cookie=kit.0.host.create_session(user).await?;
@@ -446,4 +516,22 @@ pub(crate) async fn unlink(kit: &AccessKit, user: i64, id: &str) -> Result<(), A
         .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::label;
+
+    #[test]
+    fn provider_labels_are_one_short_visible_line() {
+        assert_eq!(
+            label(" Amy\r\n\u{202e}Lin\u{200b}\t ").as_deref(),
+            Some("Amy Lin")
+        );
+        assert_eq!(label("王小明").as_deref(), Some("王小明"));
+        assert_eq!(label(&"長".repeat(500)).unwrap().chars().count(), 64);
+        for empty in ["", " \n ", "\u{202e}\u{200b}\u{0}"] {
+            assert_eq!(label(empty), None);
+        }
+    }
 }

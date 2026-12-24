@@ -130,7 +130,7 @@ async def main(args):
    assert (await context.request.post(args.url+'/api/v1/'+OPERATION,headers={'Authorization':'Bearer '+oauth_access},data=ARGS)).ok;api_calls+=1
    await page.goto(args.url+'/connections');await page.get_by_role('button',name='撤銷授權 '+client_name,exact=True).wait_for()
    grant_row=page.get_by_role('button',name='撤銷授權 '+client_name,exact=True).locator('..')
-   await page.get_by_role('button',name='撤銷授權 '+client_name,exact=True).click();await grant_row.get_by_text('已撤銷',exact=True).wait_for();await settle(page)
+   await page.get_by_role('button',name='撤銷授權 '+client_name,exact=True).click();await page.get_by_role('dialog').get_by_role('button',name='撤銷授權',exact=True).click();await grant_row.get_by_text('已撤銷',exact=True).wait_for();await settle(page)
    assert (await context.request.post(args.url+'/api/v1/'+OPERATION,headers={'Authorization':'Bearer '+oauth_access},data=ARGS)).status==401
    mock_checks.extend(['native immutable consent deny and approve preserve state','PKCE exchange and resource-bound OAuth token call a real domain operation','revoked application token is rejected immediately'])
   # Finish the short, secret-free native authorization recording before the next quota window.
@@ -145,7 +145,7 @@ async def main(args):
   assert after['totals']['attempts']-baseline['totals']['attempts']==api_calls
   assert after['totals']['successes']-baseline['totals']['successes']==api_calls
   key_row=page.get_by_role('button',name='撤銷金鑰 '+name,exact=True).locator('..')
-  await page.get_by_role('button',name='撤銷金鑰 '+name,exact=True).click();await key_row.get_by_text('已撤銷',exact=True).wait_for();await settle(page)
+  await page.get_by_role('button',name='撤銷金鑰 '+name,exact=True).click();await page.get_by_role('dialog').get_by_role('button',name='撤銷金鑰',exact=True).click();await key_row.get_by_text('已撤銷',exact=True).wait_for();await settle(page)
   assert (await context.request.post(args.url+'/api/v1/'+OPERATION,headers={'Authorization':'Bearer '+token},data=ARGS)).status==401
   final=await (await context.request.get(args.url+'/api/access/usage?days=7&transport=api')).json();assert final['totals']['attempts']==after['totals']['attempts']
   await page.goto(args.url+'/connections');await page.get_by_label('通道').select_option('api');await settle(page)
@@ -155,7 +155,7 @@ async def main(args):
   await page.wait_for_timeout(500)
 
   if args.mock_providers:
-   await page.get_by_role('button',name='解除 GitHub 綁定',exact=True).click();await settle(page)
+   await page.get_by_role('button',name='解除 GitHub 綁定',exact=True).click();await page.get_by_role('dialog').get_by_role('button',name='解除綁定',exact=True).click();await settle(page)
    await page.get_by_role('button',name='綁定 GitHub',exact=True).wait_for()
    await context.request.post(args.url+'/api/auth/logout',data={});await login(page,args)
    assert (await (await context.request.get(args.url+'/api/auth/state')).json())['user']['id']==user_id

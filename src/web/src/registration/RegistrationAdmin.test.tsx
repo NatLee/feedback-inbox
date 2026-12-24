@@ -26,6 +26,9 @@ test("admin saves registration policy and requires a rejection reason before rev
   expect(screen.getByRole("button", { name: "拒絕 new.reader" })).toBeDisabled();
   await userEvent.type(screen.getByLabelText("new.reader 的拒絕原因"), "請向團隊確認申請資格");
   await userEvent.click(screen.getByRole("button", { name: "拒絕 new.reader" }));
+  // 拒絕之後不能改成核准，先確認一次
+  expect(calls.some(call => call.method === "POST")).toBe(false);
+  await userEvent.click(await screen.findByRole("button", { name: "拒絕申請" }));
   await waitFor(() => expect(screen.queryByText("New Reader")).not.toBeInTheDocument());
   expect(calls.find(call => call.method === "POST")?.body).toEqual({ decision: "reject", reason: "請向團隊確認申請資格" });
 });

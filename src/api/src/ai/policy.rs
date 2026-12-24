@@ -47,7 +47,8 @@ impl Default for Settings {
             tags: vec![],
             daily_attempt_limit: 100,
             timeout_seconds: 60,
-            max_output_tokens: 1000,
+            // 會思考的模型把思考也算進來；回應本身通常不到一半
+            max_output_tokens: 4000,
             auto_mode: "off".into(),
             auto_daily_limit: 20,
             auto_activated_at: None,
@@ -92,7 +93,7 @@ pub async fn save(
     let form = forms::load_version(&state.db, site, None).await?;
     if !(1..=1000).contains(&body.daily_attempt_limit)
         || !(5..=120).contains(&body.timeout_seconds)
-        || !(128..=4096).contains(&body.max_output_tokens)
+        || !(128..=16_000).contains(&body.max_output_tokens)
         || !(1..=200).contains(&body.auto_daily_limit)
         || !matches!(body.auto_mode.as_str(), "off" | "auto_template")
         || !taxonomy(&body.categories, false)

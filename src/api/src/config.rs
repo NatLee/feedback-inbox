@@ -94,8 +94,8 @@ pub struct Config {
     pub public_origin: Option<String>,
     /// 登入 cookie 要不要加 `Secure`。沒設定時看 `FI_PUBLIC_URL` 是不是 https。
     pub cookie_secure: bool,
-    /// 前面有反向代理時設成 true，才會從 `X-Forwarded-For` 讀訪客的 IP。
-    pub trust_proxy: bool,
+    /// 前面有幾層可信任的反向代理（`ACCESS_TRUSTED_PROXIES`），用來判斷訪客的 IP。
+    pub clients: access_kit::ClientResolver,
     /// 同一個 IP 每分鐘最多送幾次表單；0 是不限制。
     pub rate_limit: u32,
     /// 沒設定 `FI_SMTP_HOST` 就不寄信。
@@ -105,6 +105,11 @@ pub struct Config {
 
 impl Config {
     pub fn from_env() -> Result<Self> {
+        let workflow = WorkflowConfig::from_env();
+        // 金鑰格式錯了就不要啟動：否則要等到第一次用 AI 才會發現
+        if let Some(error) = &workflow.secret_error {
+            bail!("{error}");
+        }
         let data_dir = PathBuf::from(var("FI_DATA_DIR").unwrap_or_else(|| "data".into()));
         let legacy = var("FI_PUBLIC_URL");
         let access = var("ACCESS_PUBLIC_URL");
@@ -134,10 +139,11 @@ impl Config {
             public_origin: public_url.as_deref().and_then(origin_of),
             public_url,
             cookie_secure,
-            trust_proxy: var("FI_TRUST_PROXY").is_some_and(|v| truthy(&v)),
+            clients: access_kit::ClientResolver::from_env()
+                .map_err(|_| anyhow::anyhow!("ACCESS_TRUSTED_PROXIES 只能是 0 到 8 的整數"))?,
             rate_limit: parse_var("FI_RATE_LIMIT", 10)?,
             smtp: smtp_from_env()?,
-            workflow: WorkflowConfig::from_env(),
+            workflow,
         })
     }
 }

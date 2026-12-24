@@ -31,6 +31,16 @@ impl std::fmt::Debug for SecretString {
         f.write_str("[REDACTED]")
     }
 }
+/// How much an Anthropic model may think before answering. Thinking counts against
+/// `max_output_tokens`. Leave it unset for models without the setting (Haiku 4.5,
+/// Sonnet 4.5), which reject it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Effort {
+    Low,
+    Medium,
+    High,
+}
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionRequest {
     pub contract_version: u16,
@@ -41,6 +51,8 @@ pub struct CompletionRequest {
     pub max_output_tokens: u32,
     pub timeout_ms: u64,
     pub request_id: String,
+    /// Anthropic only; any other provider answers `UnsupportedCapability`.
+    pub effort: Option<Effort>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompletionResult {
@@ -69,11 +81,19 @@ pub enum AiErrorKind {
     Incomplete,
     InvalidOutput,
 }
+/// Anthropic's stop reason for output that never matched the schema.
+pub(crate) const SCHEMA_ENFORCEMENT_FAILED: &str = "schema_enforcement_failed";
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AiError {
     pub kind: AiErrorKind,
     pub retry_after_ms: Option<u64>,
     pub safe_message: String,
+    /// HTTP status, when the provider answered at all.
+    pub status: Option<u16>,
+    /// The provider's enum-like `error.type`, or the stop reason that ended an
+    /// unusable response. Never the provider's message, which can echo the prompt.
+    pub provider_error_type: Option<String>,
+    pub provider_request_id: Option<String>,
 }
 impl AiError {
     pub fn new(kind: AiErrorKind, message: &str) -> Self {
@@ -81,7 +101,21 @@ impl AiError {
             kind,
             retry_after_ms: None,
             safe_message: message.into(),
+            status: None,
+            provider_error_type: None,
+            provider_request_id: None,
         }
+    }
+    /// Whether sending the same request again can succeed. The host still owns the
+    /// decision: a repeated request can be billed again.
+    pub fn is_retryable(&self) -> bool {
+        matches!(
+            self.kind,
+            AiErrorKind::RateLimited
+                | AiErrorKind::ProviderUnavailable
+                | AiErrorKind::Network
+                | AiErrorKind::Timeout
+        ) || self.provider_error_type.as_deref() == Some(SCHEMA_ENFORCEMENT_FAILED)
     }
 }
 impl std::fmt::Display for AiError {

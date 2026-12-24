@@ -1,16 +1,16 @@
 use crate::{
     audit, credentials,
     crypto::{now, time},
-    AccessError, AccessKit, Role, Transport,
+    AccessError, AccessKit, ClientAddr, Role, Transport,
 };
 use axum::{
     body::Bytes,
-    extract::{ConnectInfo, DefaultBodyLimit, Path, Query, State},
+    extract::{DefaultBodyLimit, Path, Query, State},
     http::{HeaderMap, StatusCode},
     middleware::{self, Next},
     response::{IntoResponse, Response},
     routing::{delete, get, post},
-    Extension, Json, Router,
+    Json, Router,
 };
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::de::DeserializeOwned;
@@ -32,6 +32,7 @@ pub(crate) fn router(kit: AccessKit) -> Router {
         .route("/oauth/login/{provider}", get(provider_login))
         .route("/oauth/callback/{provider}", get(provider_callback))
         .route("/api/access/clients", get(clients_get).post(clients_post))
+        .route("/api/access/clients/{id}", delete(clients_delete))
         .route("/api/access/grants", get(grant_list))
         .route("/api/access/grants/{id}", delete(grant_revoke))
         .route("/api/access/consents/{id}", get(consent_get))
@@ -91,7 +92,7 @@ pub(crate) fn no_store(value: Value) -> Response {
 }
 async fn providers(State(kit): State<AccessKit>) -> Response {
     no_store(
-        json!({"items":([("github","GitHub",kit.0.config.github.is_some()),("google","Google",kit.0.config.google.is_some())].map(|(provider,name,enabled)|json!({"provider":provider,"name":name,"enabled":enabled,"login_start_url":format!("/oauth/login/{provider}"),"disabled_reason":if enabled{None}else{Some("Provider credentials are not configured")}})))}),
+        json!({"items":([("github","GitHub",kit.0.config.github.is_some()),("google","Google",kit.0.config.google.is_some())].map(|(provider,name,enabled)|json!({"provider":provider,"name":name,"enabled":enabled,"login_start_url":format!("/oauth/login/{provider}"),"disabled_code":if enabled{None}else{Some("provider_not_configured")},"disabled_reason":if enabled{None}else{Some("Provider credentials are not configured")}})))}),
     )
 }
 async fn keys(State(kit): State<AccessKit>, headers: HeaderMap) -> Result<Response, AccessError> {
@@ -123,32 +124,14 @@ async fn revoke_key(
 }
 async fn operation(
     State(kit): State<AccessKit>,
+    client: ClientAddr,
     Path(name): Path<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Response, AccessError> {
-    let auth = match credentials::authenticate(&kit, &headers, Transport::Api).await {
-        Ok(a) => a,
-        Err(e) => {
-            audit::security(
-                &kit.0.db,
-                Transport::Api,
-                "unknown",
-                e.status().as_u16(),
-                None,
-            )
-            .await?;
-            let mut response = e.into_response();
-            if let Ok(challenge) = axum::http::HeaderValue::from_str(&format!(
-                "Bearer resource_metadata=\"{}\"",
-                kit.0
-                    .config
-                    .url("/.well-known/oauth-protected-resource/api/v1")
-            )) {
-                response.headers_mut().insert("www-authenticate", challenge);
-            }
-            return Ok(response);
-        }
+    let auth = match credentials::authenticate(&kit, &headers, client, Transport::Api).await {
+        Ok(auth) => auth,
+        Err(e) => return Ok(credentials::refuse(&kit, client, Transport::Api, e).await),
     };
     let id = auth.request_id.clone();
     let result = crate::dispatch::dispatch_result(
@@ -260,6 +243,58 @@ async fn usage(
         usage_value(&kit, selected_user(&s.principal, &q)?, &q).await?,
     ))
 }
+#[derive(Default)]
+struct EventFilter<'a> {
+    /// `None` is everybody, which only administrators may ask for.
+    user: Option<i64>,
+    security: bool,
+    transport: Option<&'a str>,
+    outcome: Option<&'a str>,
+    /// `(at, id)` of the last row already shown.
+    after: Option<(i64, i64)>,
+    limit: i64,
+}
+/// Only the filters in use are written, so SQLite can pick an index: one account walks
+/// `access_events_user_time`, everybody walks the primary key.
+fn events_query<'a>(f: &EventFilter<'a>) -> sqlx::QueryBuilder<'a, sqlx::Sqlite> {
+    let mut q = sqlx::QueryBuilder::new("SELECT * FROM access_events WHERE ");
+    match f.user {
+        Some(user) => {
+            q.push("user_id=").push_bind(user);
+            if let Some((at, id)) = f.after {
+                q.push(" AND (at,id)<(").push_bind(at);
+                q.push(",").push_bind(id).push(")");
+            }
+        }
+        None => {
+            q.push("id<")
+                .push_bind(f.after.map_or(i64::MAX, |(_, id)| id));
+        }
+    }
+    if !f.security {
+        q.push(" AND kind!='security'");
+    }
+    if let Some(transport) = f.transport {
+        q.push(" AND transport=").push_bind(transport);
+    }
+    if let Some(outcome) = f.outcome {
+        q.push(" AND outcome=").push_bind(outcome);
+    }
+    q.push(if f.user.is_some() {
+        " ORDER BY at DESC,id DESC LIMIT "
+    } else {
+        " ORDER BY id DESC LIMIT "
+    });
+    q.push_bind(f.limit);
+    q
+}
+fn event_cursor(value: &str) -> Option<(i64, i64)> {
+    let raw = URL_SAFE_NO_PAD
+        .decode(Some(value).filter(|v| v.len() <= 64)?)
+        .ok()?;
+    let (at, id) = std::str::from_utf8(&raw).ok()?.split_once('.')?;
+    Some((at.parse().ok()?, id.parse().ok()?))
+}
 async fn events(
     State(kit): State<AccessKit>,
     headers: HeaderMap,
@@ -278,32 +313,37 @@ async fn events(
     if !(1..=100).contains(&limit) {
         return Err(AccessError::bad("invalid_limit", "Limit must be 1 to 100"));
     }
-    let cursor = match q.get("cursor") {
-        None => i64::MAX,
-        Some(c) => {
-            if c.len() > 64 {
-                return Err(AccessError::bad("invalid_cursor", "Invalid cursor"));
-            }
-            let raw = URL_SAFE_NO_PAD
-                .decode(c)
-                .map_err(|_| AccessError::bad("invalid_cursor", "Invalid cursor"))?;
-            String::from_utf8(raw)
-                .ok()
-                .and_then(|v| v.parse::<i64>().ok())
-                .filter(|v| *v > 0)
-                .ok_or_else(|| AccessError::bad("invalid_cursor", "Invalid cursor"))?
-        }
-    };
+    let after = q
+        .get("cursor")
+        .map(|c| {
+            event_cursor(c).ok_or_else(|| AccessError::bad("invalid_cursor", "Invalid cursor"))
+        })
+        .transpose()?;
     let outcome = q.get("outcome").map(String::as_str);
     if outcome.is_some_and(|v| !["pending", "success", "failure", "interrupted"].contains(&v)) {
         return Err(AccessError::bad("invalid_outcome", "Invalid outcome"));
     }
-    let rows=sqlx::query("SELECT * FROM access_events WHERE id<? AND (? IS NULL OR user_id=?) AND (? OR kind!='security') AND (? IS NULL OR transport=?) AND (? IS NULL OR outcome=?) ORDER BY id DESC LIMIT ?").bind(cursor).bind(user).bind(user).bind(admin).bind(transport).bind(transport).bind(outcome).bind(outcome).bind(limit+1).fetch_all(&kit.0.db).await?;
+    let rows = events_query(&EventFilter {
+        user,
+        security: admin,
+        transport,
+        outcome,
+        after,
+        limit: limit + 1,
+    })
+    .build()
+    .fetch_all(&kit.0.db)
+    .await?;
     let has_more = rows.len() > limit as usize;
     let rows = &rows[..rows.len().min(limit as usize)];
     let next = if has_more {
-        rows.last()
-            .map(|r| URL_SAFE_NO_PAD.encode(r.get::<i64, _>("id").to_string()))
+        rows.last().map(|r| {
+            URL_SAFE_NO_PAD.encode(format!(
+                "{}.{}",
+                r.get::<i64, _>("at"),
+                r.get::<i64, _>("id")
+            ))
+        })
     } else {
         None
     };
@@ -332,9 +372,21 @@ async fn clients_post(
     *response.status_mut() = StatusCode::CREATED;
     Ok(response)
 }
+async fn clients_delete(
+    State(kit): State<AccessKit>,
+    Path(id): Path<String>,
+    h: HeaderMap,
+) -> Result<StatusCode, AccessError> {
+    let s = credentials::cookie(&kit, &h, true).await?;
+    if s.principal.role != Role::Admin {
+        return Err(AccessError::denied());
+    }
+    crate::clients::delete(&kit, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
 async fn register(
     State(kit): State<AccessKit>,
-    peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+    client: ClientAddr,
     h: HeaderMap,
     body: Bytes,
 ) -> Response {
@@ -345,15 +397,7 @@ async fn register(
                 "Use an administrator-registered client",
             ));
         }
-        kit.public_rate(
-            format!(
-                "dcr:{}",
-                peer.as_ref()
-                    .map(|p| p.0 .0.ip().to_string())
-                    .unwrap_or_else(|| "unknown-peer".into())
-            ),
-            10,
-        )?;
+        kit.rate("dcr", &client.rate_key(), 10)?;
         crate::clients::register(&kit, parse_json(&h, &body)?, true).await
     }
     .await;
@@ -437,30 +481,28 @@ fn oauth_response(result: Result<Value, AccessError>, created: bool) -> Response
 }
 async fn token(
     State(kit): State<AccessKit>,
-    peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+    client: ClientAddr,
     h: HeaderMap,
     b: Bytes,
 ) -> Response {
     oauth_response(
         async {
-            kit.public_rate(
-                format!(
-                    "token-peer:{}",
-                    peer.as_ref()
-                        .map(|p| p.0 .0.ip().to_string())
-                        .unwrap_or_else(|| "unknown-peer".into())
-                ),
-                120,
-            )?;
+            kit.rate("token", &client.rate_key(), 120)?;
             crate::tokens::exchange(&kit, form(&h, &b)?).await
         }
         .await,
         false,
     )
 }
-async fn revoke(State(kit): State<AccessKit>, h: HeaderMap, b: Bytes) -> Response {
+async fn revoke(
+    State(kit): State<AccessKit>,
+    client: ClientAddr,
+    h: HeaderMap,
+    b: Bytes,
+) -> Response {
     oauth_response(
         async {
+            kit.rate("revoke", &client.rate_key(), 120)?;
             crate::tokens::revoke_token(&kit, &form(&h, &b)?).await?;
             Ok(json!({}))
         }
@@ -535,41 +577,22 @@ async fn identity_link(
 }
 async fn provider_login(
     State(kit): State<AccessKit>,
-    peer: Option<Extension<ConnectInfo<std::net::SocketAddr>>>,
+    client: ClientAddr,
     Path(provider): Path<String>,
     h: HeaderMap,
     Query(q): Query<HashMap<String, String>>,
 ) -> Result<Response, AccessError> {
-    kit.public_rate(
-        format!(
-            "provider-peer:{}",
-            peer.as_ref()
-                .map(|p| p.0 .0.ip().to_string())
-                .unwrap_or_else(|| "unknown-peer".into())
-        ),
-        30,
-    )?;
-    if q.get("intent").map(String::as_str) == Some("register") {
-        kit.public_rate(
-            format!(
-                "registration-peer:{}",
-                peer.as_ref()
-                    .map(|p| p.0 .0.ip().to_string())
-                    .unwrap_or_else(|| "unknown-peer".into())
-            ),
-            5,
-        )?;
+    let signup = q.get("intent").map(String::as_str) == Some("register");
+    let result = async {
+        kit.rate("provider-start", &client.rate_key(), 30)?;
+        if signup {
+            kit.rate("registration", &client.rate_key(), 5)?;
+        }
+        let next = q.get("next").map(String::as_str).filter(|s| !s.is_empty());
+        crate::providers::start(&kit, &provider, &h, false, signup, next).await
     }
-    match crate::providers::start(
-        &kit,
-        &provider,
-        &h,
-        false,
-        q.get("intent").map(String::as_str) == Some("register"),
-        q.get("next").map(String::as_str).filter(|s| !s.is_empty()),
-    )
-    .await
-    {
+    .await;
+    match result {
         Ok(r) => Ok(r),
         Err(e) => crate::providers::failure_redirect(&kit, kit.0.host.paths().login, e.code()),
     }
@@ -605,4 +628,44 @@ async fn no_cache(request: axum::extract::Request, next: Next) -> Response {
         axum::http::HeaderValue::from_static("no-store"),
     );
     response
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn plan(filter: EventFilter<'_>) -> String {
+        let db = crate::audit::tests::database().await;
+        let query = events_query(&filter);
+        crate::audit::tests::plan(&db, query.sql()).await
+    }
+    #[tokio::test]
+    async fn event_pages_use_an_index() {
+        for after in [None, Some((5, 5))] {
+            let own = plan(EventFilter {
+                user: Some(1),
+                after,
+                limit: 26,
+                transport: Some("api"),
+                ..Default::default()
+            })
+            .await;
+            assert!(
+                own.contains("SEARCH access_events USING INDEX access_events_user_time (user_id=?"),
+                "{own}"
+            );
+            assert!(!own.contains("TEMP B-TREE"), "{own}");
+            let everybody = plan(EventFilter {
+                after,
+                limit: 26,
+                security: true,
+                ..Default::default()
+            })
+            .await;
+            assert!(
+                everybody.contains("USING INTEGER PRIMARY KEY (rowid<?)"),
+                "{everybody}"
+            );
+        }
+    }
 }

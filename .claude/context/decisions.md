@@ -39,3 +39,13 @@ Dates are when the decision was recorded; "owner" means the repository owner ask
 - There is no frontend lint script; `pnpm build` runs the TypeScript check and `docs/frontend_style_audit.py` covers the visual rules. The December polish rounds avoided adding tooling; the owner has neither asked for nor rejected a linter.
 - 2026-12-08 — Rust incremental compilation is off (`.cargo/config.toml`) because incremental caches filled the disk. Run `cargo clean` at the end of a work session. (owner)
 - CI on the hosting account is blocked by a billing limit, so a red run there is not evidence of a code failure. Verify locally.
+
+## Interface (2026-12-25 round, owner request: finish the review list and improve the screens)
+
+- Site settings are 「表單 / 發布與來源 / 通知與負責人 / AI 與回覆」 with the tab in `?tab=` (AI views in `&view=`). Everything about where a form may be used is on one tab, because the guide used to send people to 「通知與負責人」 for origins. Tab panels unmount when left, except while they hold unsaved edits.
+- The form builder opens one field at a time and validates in the browser with the same rules as the server. Published versions stay immutable; a removed published field returns with its original id.
+- Message page order: letter, notes, then source on the left; AI and reply on the right, only when AI or SMTP is set up. The receipt replaces the reply form after sending.
+- Destructive or irreversible actions use `useConfirm`, which names the object and the consequence. No browser `confirm` / `prompt`.
+- A hosted form with an external redirect posts to the local receipt, which forwards with a meta refresh. Adding the target to the CSP `form-action` was tried and rejected: Chromium checks every hop, so `example.com` → `www.example.com` still stranded the visitor.
+- Font declarations load as a separate stylesheet after the first paint. The font itself is unchanged.
+- Not done on purpose: the embedded form still follows the visitor's colour scheme, as recorded above; forcing it light needs the owner's decision.

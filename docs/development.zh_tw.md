@@ -6,16 +6,16 @@
 
 ```bash
 # 後端：http://127.0.0.1:8787
-cd src/api && ACCESS_PUBLIC_URL=http://127.0.0.1:5173 cargo run
+ACCESS_PUBLIC_URL=http://127.0.0.1:5173 cargo run
 
 # 前端：http://127.0.0.1:5173，/api 和 /f 會轉給後端
 cd src/web && pnpm install && pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 ```bash
-cd src/api && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked
 cd src/web && pnpm test && pnpm build                # build 會先跑 tsc 型別檢查；沒有另外的 lint 指令
-python docs/frontend_style_audit.py                  # 前端樣式規則：間距、字重、圖示尺寸
+python docs/frontend_style_audit.py                  # 前端樣式規則：間距、字重、字級、圖示尺寸
 bash docs/smoke-test.sh http://127.0.0.1:8787   # 對一個空的執行個體跑一輪
 ```
 

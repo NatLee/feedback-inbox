@@ -12,14 +12,22 @@ RUN pnpm build
 
 # 2. 後端
 FROM rust:1-trixie AS api
-ENV CARGO_BUILD_JOBS=2 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
-WORKDIR /workspace/src/api
-COPY src/api/Cargo.toml src/api/Cargo.lock ./
-COPY crates/access-kit /workspace/crates/access-kit
-COPY crates/ai-kit /workspace/crates/ai-kit
-COPY src/api/migrations ./migrations
-COPY src/api/src ./src
-RUN cargo build --release --locked
+ARG CARGO_BUILD_JOBS=2
+WORKDIR /workspace
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY src/api ./src/api
+# The registry and target directories are BuildKit cache mounts: a rebuild after
+# a source change recompiles only this repository's own crates, and neither ends up
+# in a layer. The target cache is named per project: other images also build in
+# /workspace, and an unnamed cache would be shared with them. Cargo judges freshness
+# by modification time, which COPY keeps, so `touch` stops it from reusing an
+# artefact that was built from other sources.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,id=feedback-inbox-target,target=/workspace/target \
+    find crates src/api -type f -exec touch {} + && \
+    cargo build -p feedback-inbox --release --locked \
+    && cp target/release/feedback-inbox /usr/local/bin/feedback-inbox
 
 # 3. Internal, nonroot API runtime
 FROM debian:trixie-slim AS runtime
@@ -27,7 +35,7 @@ RUN useradd --uid 10001 --create-home --home-dir /home/app --shell /usr/sbin/nol
     && mkdir -p /app/data \
     && chown app /app/data
 WORKDIR /app
-COPY --from=api /workspace/src/api/target/release/feedback-inbox /usr/local/bin/feedback-inbox
+COPY --from=api /usr/local/bin/feedback-inbox /usr/local/bin/feedback-inbox
 ENV FI_BIND=0.0.0.0:8787 \
     FI_DATA_DIR=/app/data \
     FI_STATIC_DIR=/app/web

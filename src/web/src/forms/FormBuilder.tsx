@@ -1,37 +1,309 @@
-import {ArrowDown,ArrowUp,Plus,Trash2} from 'lucide-react';
-import {useState} from 'react';
-import {ErrorBanner,Loading,Spinner,useToast} from '../components/ui';
-import {useAsync,errorText} from '../lib/hooks';
-import {formsApi} from './api';
-import {FormPreview} from './FormPreview';
-import type {FormField,FormSchema,FormState,FieldKind} from './types';
+import { Plus, RotateCcw } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Badge, ErrorBanner, Loading, Spinner, useConfirm, useToast } from "../components/ui";
+import { dateTime } from "../lib/format";
+import { errorText, useAsync } from "../lib/hooks";
+import { formsApi } from "./api";
+import { FieldRow, Labeled } from "./FieldRow";
+import { FormPreview } from "./FormPreview";
+import { MAX_FIELDS, PRESETS, checkSchema, newField, nextKey, sameSchema, type Preset } from "./schema";
+import type { FormDraft, FormField, FormSchema, FormState, FormVersion } from "./types";
 
-const kinds:{value:FieldKind;label:string}[]=[{value:'text',label:'單行文字'},{value:'textarea',label:'長文字'},{value:'email',label:'電子信箱'},{value:'number',label:'數字'},{value:'select',label:'單選選單'},{value:'checkbox',label:'勾選同意'},{value:'hidden',label:'隱藏情境'}];
-function newId(){return crypto.randomUUID().replaceAll('-','');}
-function Editor({siteId,state,onChanged}:{siteId:number;state:FormState;onChanged:()=>void}){
- const [schema,setSchema]=useState<FormSchema>(structuredClone(state.draft!.schema));const [revision,setRevision]=useState(state.draft!.revision);const [busy,setBusy]=useState(false);const [error,setError]=useState<string|null>(null);const [dirty,setDirty]=useState(false);const toast=useToast();
- const known=(state.versions??[state.published]).flatMap(v=>v.schema.fields);
- const update=(next:FormSchema)=>{setSchema(next);setDirty(true);};
- const edit=(id:string,patch:Partial<FormField>)=>update({...schema,fields:schema.fields.map(f=>f.id===id?{...f,...patch}:f)});
- const add=(preset?:'member_id'|'email'|'reply_requested')=>{
-  const previous=preset?known.find(f=>f.key===preset):undefined;
-  const key=preset??`field_${schema.fields.length+1}`;const field:FormField=previous?structuredClone(previous):{id:newId(),key,label:preset==='member_id'?'會員編號':preset==='email'?'電子信箱':preset==='reply_requested'?'我希望收到回覆':'新欄位',type:preset==='email'?'email':preset==='reply_requested'?'checkbox':'text',required:false,help_text:'',sensitivity:preset==='reply_requested'?'public':'personal',validation:preset==='reply_requested'?{}:{max_length:preset==='email'?254:1000},options:[],default_value:null};
-  update({...schema,fields:[...schema.fields,field]});
- };
- const move=(index:number,delta:number)=>{const fields=[...schema.fields];[fields[index],fields[index+delta]]=[fields[index+delta],fields[index]];update({...schema,fields});};
- const save=async(publish:boolean)=>{setBusy(true);setError(null);try{let rev=revision;if(dirty){const saved=await formsApi.save(siteId,revision,schema);rev=saved.revision;setRevision(rev);setDirty(false);}if(publish){await formsApi.publish(siteId,rev);toast('表單已發布');}else{toast('草稿已儲存');}onChanged();}catch(e){setError(errorText(e));}finally{setBusy(false);}};
- return <><div className="flex flex-wrap items-center justify-between gap-3"><div><span className="badge">已發布 · v{state.published.version}</span><p className="hint mt-1">修改先留在草稿；發布後分享連結會使用新版本。</p></div><div className="flex gap-2"><button className="btn btn-secondary" disabled={busy||!dirty} onClick={()=>void save(false)}>儲存草稿</button><button className="btn btn-primary" disabled={busy} onClick={()=>void save(true)}>{busy&&<Spinner/>}發布表單</button></div></div>{error&&<ErrorBanner message={error}/>}
- <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,.8fr)]"><div className="min-w-0 space-y-4"><section className="card grid gap-3 p-4"><label className="label">表單標題<input className="input mt-1" maxLength={60} value={schema.title} onChange={e=>update({...schema,title:e.target.value})}/></label><label className="label">表單說明<textarea className="input mt-1" maxLength={1000} value={schema.description} onChange={e=>update({...schema,description:e.target.value})}/></label><div className="grid gap-3 sm:grid-cols-2"><label className="label">送出按鈕<input className="input mt-1" maxLength={40} value={schema.submit_label} onChange={e=>update({...schema,submit_label:e.target.value})}/></label><label className="label">收件回執<input className="input mt-1" maxLength={1000} value={schema.success_message} onChange={e=>update({...schema,success_message:e.target.value})}/></label></div></section>
- {schema.fields.map((field,index)=>{const locked=known.some(f=>f.id===field.id);return <fieldset key={field.id} className="card min-w-0 p-4" aria-label={`欄位 ${field.key}`}><legend className="px-1 text-xs font-semibold text-zinc-500">{String(index+1).padStart(2,'0')} / {field.label}</legend><div className="mb-3 flex items-center justify-between gap-2"><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={field.required} onChange={e=>edit(field.id,{required:e.target.checked})}/>必填</label><div className="flex gap-1"><button className="btn btn-ghost p-1" aria-label={`上移 ${field.key}`} disabled={index===0} onClick={()=>move(index,-1)}><ArrowUp className="size-4"/></button><button className="btn btn-ghost p-1" aria-label={`下移 ${field.key}`} disabled={index===schema.fields.length-1} onClick={()=>move(index,1)}><ArrowDown className="size-4"/></button><button className="btn btn-ghost p-1" aria-label={`移除 ${field.key}`} onClick={()=>update({...schema,fields:schema.fields.filter(f=>f.id!==field.id)})}><Trash2 className="size-4"/></button></div></div>
- <div className="grid gap-3 sm:grid-cols-2"><label className="label">顯示標籤<input className="input mt-1" value={field.label} maxLength={100} onChange={e=>edit(field.id,{label:e.target.value})}/></label><label className="label">欄位名稱<input className="input mt-1 font-mono text-xs" value={field.key} disabled={locked} maxLength={40} onChange={e=>edit(field.id,{key:e.target.value})}/></label><label className="label">欄位類型<select className="input mt-1" value={field.type} disabled={locked} onChange={e=>{const type=e.target.value as FieldKind;edit(field.id,{type,options:type==='select'?[{value:'option_1',label:'選項一'}]:[],validation:['number','checkbox'].includes(type)?{}:{max_length:type==='email'?254:type==='hidden'?500:type==='textarea'?2000:1000},default_value:null});}}>{kinds.map(k=><option key={k.value} value={k.value}>{k.label}</option>)}</select></label><label className="label">資料性質<select className="input mt-1" value={field.sensitivity} onChange={e=>edit(field.id,{sensitivity:e.target.value as FormField['sensitivity']})}><option value="public">一般內容</option><option value="personal">個人資料</option><option value="sensitive">敏感資料</option></select></label><label className="label sm:col-span-2">填寫提示<input className="input mt-1" value={field.help_text} maxLength={300} onChange={e=>edit(field.id,{help_text:e.target.value})}/></label>
- {field.type==='select'&&<label className="label sm:col-span-2">選項（每行 值 | 顯示名稱）<textarea className="input mt-1 font-mono text-xs" value={field.options.map(o=>`${o.value} | ${o.label}`).join('\n')} onChange={e=>edit(field.id,{options:e.target.value.split('\n').map(line=>{const [value,...label]=line.split('|');return {value:value.trim(),label:(label.join('|')||value).trim()};})})}/></label>}
- {field.type==='number'?<><label className="label">最小值<input className="input mt-1" type="number" value={field.validation.min??''} onChange={e=>edit(field.id,{validation:{...field.validation,min:e.target.value===''?null:Number(e.target.value)}})}/></label><label className="label">最大值<input className="input mt-1" type="number" value={field.validation.max??''} onChange={e=>edit(field.id,{validation:{...field.validation,max:e.target.value===''?null:Number(e.target.value)}})}/></label><label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={field.validation.integer_only??false} onChange={e=>edit(field.id,{validation:{...field.validation,integer_only:e.target.checked}})}/>只接受整數</label></>:field.type!=='checkbox'&&field.type!=='select'&&<label className="label">最多字數<input className="input mt-1" type="number" min={1} max={field.type==='textarea'?10000:2000} value={field.validation.max_length??1000} onChange={e=>edit(field.id,{validation:{...field.validation,max_length:Number(e.target.value)}})}/></label>}
- {field.type==='hidden'&&<label className="label">公開預設值<input className="input mt-1" maxLength={500} value={field.default_value??''} onChange={e=>edit(field.id,{default_value:e.target.value})}/></label>}</div>{locked&&<p className="hint mt-2">已發布的欄位名稱與類型固定；更換類型請新增欄位。</p>}</fieldset>;})}
- <div className="flex flex-wrap gap-2"><button className="btn btn-secondary" disabled={schema.fields.length>=30} onClick={()=>add()}><Plus className="size-4"/>新增欄位</button>{(['member_id','email','reply_requested'] as const).map((preset,i)=><button key={preset} className="btn btn-secondary" disabled={schema.fields.length>=30||schema.fields.some(f=>f.key===preset)} onClick={()=>add(preset)}>{['新增會員編號','新增電子信箱','新增回覆同意'][i]}</button>)}</div><p className="hint">最多 30 個欄位。分享頁與整合範例使用同一份已發布設定。</p></div><div className="xl:sticky xl:top-5"><FormPreview schema={schema}/></div></div></>;
+function Editor({
+  siteId,
+  published,
+  draft,
+  versions,
+  onChanged,
+  onDirty,
+}: {
+  siteId: number;
+  published: FormVersion;
+  draft: FormDraft;
+  versions: FormVersion[];
+  onChanged: () => Promise<void>;
+  onDirty: (dirty: boolean) => void;
+}) {
+  const toast = useToast();
+  const [ask, dialog] = useConfirm();
+  const [schema, setSchema] = useState<FormSchema>(() => structuredClone(draft.schema));
+  // 上一次存進伺服器的草稿；和它比對才知道有沒有還沒存的修改
+  const [saved, setSaved] = useState<FormDraft>(draft);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  /** 同時只打開一個欄位 */
+  const [openId, setOpenId] = useState<string | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  const [focusId, setFocusId] = useState<string | null>(null);
+
+  // 版本由新到舊，所以同一個欄位會先找到最近一次的設定
+  const known = (versions.length > 0 ? versions : [published]).flatMap((v) => v.schema.fields);
+  const dirty = !sameSchema(schema, saved.schema);
+  const unpublished = dirty || !sameSchema(schema, published.schema);
+  const problems = checkSchema(schema, known);
+  const removed = known.filter(
+    (f, i) =>
+      known.findIndex((k) => k.id === f.id) === i &&
+      !schema.fields.some((s) => s.id === f.id || s.key === f.key) &&
+      !PRESETS.some((p) => p.key === f.key),
+  );
+  const full = schema.fields.length >= MAX_FIELDS;
+
+  useEffect(() => onDirty(dirty), [dirty, onDirty]);
+  useEffect(() => {
+    // 重新載入後拿到新的草稿。自己存的內容相同，只更新版次；別人改過而這裡還有沒存的修改時不接手，
+    // 讓儲存去撞版次衝突，不會默默蓋掉對方的內容。
+    if (dirty && !sameSchema(draft.schema, saved.schema)) return;
+    if (!dirty) setSchema(structuredClone(draft.schema));
+    setSaved(draft);
+  }, [draft]);
+  useEffect(() => {
+    if (!focusId) return;
+    const body = list.current?.querySelector('[data-open="true"] .field-body');
+    (body?.querySelector<HTMLElement>('[aria-invalid="true"]') ?? body?.querySelector<HTMLElement>("input"))?.focus();
+    setFocusId(null);
+  }, [focusId]);
+
+  const update = (patch: Partial<FormSchema>) => setSchema((s) => ({ ...s, ...patch }));
+  const edit = (id: string, patch: Partial<FormField>) =>
+    setSchema((s) => ({ ...s, fields: s.fields.map((f) => (f.id === id ? { ...f, ...patch } : f)) }));
+  const append = (field: FormField) => {
+    setSchema((s) => ({ ...s, fields: [...s.fields, field] }));
+    setOpenId(field.id);
+    setFocusId(field.id);
+  };
+  const addPreset = (key: Preset) => {
+    // 以前發布過就沿用那一欄，舊資料才接得上
+    const previous = known.find((f) => f.key === key);
+    const kind = key === "email" ? "email" : key === "reply_requested" ? "checkbox" : "text";
+    append(previous ? structuredClone(previous) : newField(key, PRESETS.find((p) => p.key === key)?.label, kind));
+  };
+  const move = (index: number, delta: -1 | 1) => {
+    const fields = [...schema.fields];
+    [fields[index], fields[index + delta]] = [fields[index + delta], fields[index]];
+    update({ fields });
+  };
+  const remove = async (field: FormField) => {
+    const locked = known.some((f) => f.id === field.id);
+    const ok = await ask({
+      title: `移除欄位「${field.label.trim() || field.key}」？`,
+      body: locked
+        ? "發布之後，新的表單不會再收這一欄；已經收到的來信不受影響。之後可以從「加回先前的欄位」放回來。"
+        : "這一欄還沒發布過，移除之後設定就沒有了。",
+      confirmLabel: "移除欄位",
+      danger: true,
+    });
+    if (ok) setSchema((s) => ({ ...s, fields: s.fields.filter((f) => f.id !== field.id) }));
+  };
+
+  const save = async (publish: boolean) => {
+    if (problems.count > 0) {
+      const first = schema.fields.find((f) => problems.fields[f.id]);
+      if (first && Object.keys(problems.form).length === 0) {
+        setOpenId(first.id);
+        setFocusId(first.id);
+      }
+      setError(`還有 ${problems.count} 個地方要改，改好才能${publish ? "發布" : "儲存"}。`);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      let revision = saved.revision;
+      if (dirty) {
+        const next = await formsApi.save(siteId, revision, schema);
+        revision = next.revision;
+        // 用畫面上的內容當基準：伺服器存的就是這一份
+        setSaved({ revision, schema });
+      }
+      if (publish) await formsApi.publish(siteId, revision);
+      toast(publish ? "表單已發布" : "草稿已儲存");
+      await onChanged();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const status = dirty
+    ? "有還沒儲存的修改"
+    : unpublished
+      ? "草稿存好了，訪客看到的還是上一版"
+      : "草稿和訪客看到的一樣";
+  return (
+    <>
+      <div className="builder-bar">
+        <div className="min-w-0" role="group" aria-label="發布狀態">
+          <Badge tone={unpublished ? "amber" : "green"}>已發布 · v{published.version}</Badge>
+          <span className="builder-status">{status}</span>
+        </div>
+        <div className="flex gap-2">
+          <button type="button" className="btn btn-secondary" disabled={busy || !dirty} onClick={() => void save(false)}>
+            儲存草稿
+          </button>
+          <button type="button" className="btn btn-primary" disabled={busy || !unpublished} onClick={() => void save(true)}>
+            {busy && <Spinner />}發布表單
+          </button>
+        </div>
+      </div>
+      {error && <ErrorBanner message={error} />}
+      <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(320px,.7fr)]">
+        <div className="flex min-w-0 flex-col gap-4">
+          <section className="card grid gap-3 p-4 sm:grid-cols-2 sm:p-5" aria-label="表單文字">
+            <Labeled label="表單標題" problem={problems.form.title}>
+              {(p) => <input {...p} className="input" maxLength={60} value={schema.title} onChange={(e) => update({ title: e.target.value })} />}
+            </Labeled>
+            <Labeled label="送出按鈕" problem={problems.form.submit_label}>
+              {(p) => <input {...p} className="input" maxLength={40} value={schema.submit_label} onChange={(e) => update({ submit_label: e.target.value })} />}
+            </Labeled>
+            <Labeled label="表單說明" problem={problems.form.description} className="sm:col-span-2">
+              {(p) => (
+                <textarea {...p} className="input" rows={2} maxLength={1000} value={schema.description} onChange={(e) => update({ description: e.target.value })} />
+              )}
+            </Labeled>
+            <Labeled label="收件回執" problem={problems.form.success_message} hint="送出之後訪客看到的一句話。" className="sm:col-span-2">
+              {(p) => <input {...p} className="input" maxLength={1000} value={schema.success_message} onChange={(e) => update({ success_message: e.target.value })} />}
+            </Labeled>
+          </section>
+
+          <section className="card field-list" aria-label="表單欄位">
+            <header>
+              <h2>欄位</h2>
+              <span>
+                {schema.fields.length} / {MAX_FIELDS}
+              </span>
+            </header>
+            <div ref={list}>
+              {schema.fields.map((field, index) => (
+                <FieldRow
+                  key={field.id}
+                  field={field}
+                  open={openId === field.id}
+                  locked={known.some((f) => f.id === field.id)}
+                  first={index === 0}
+                  last={index === schema.fields.length - 1}
+                  problems={problems.fields[field.id]}
+                  onToggle={() => setOpenId(openId === field.id ? null : field.id)}
+                  onEdit={(patch) => edit(field.id, patch)}
+                  onMove={(delta) => move(index, delta)}
+                  onRemove={() => void remove(field)}
+                />
+              ))}
+            </div>
+            {problems.form.fields && <p className="field-problem px-5">{problems.form.fields}</p>}
+            <footer>
+              <button type="button" className="btn btn-secondary" disabled={full} onClick={() => append(newField(nextKey([...schema.fields, ...known].map((f) => f.key))))}>
+                <Plus className="size-4" /> 新增欄位
+              </button>
+              {PRESETS.filter((p) => !schema.fields.some((f) => f.key === p.key)).map((p) => (
+                <button type="button" key={p.key} className="btn btn-ghost" disabled={full} onClick={() => addPreset(p.key)}>
+                  {p.button}
+                </button>
+              ))}
+            </footer>
+            {removed.length > 0 && (
+              <div className="field-restore" role="group" aria-label="加回先前的欄位">
+                <p>加回先前的欄位</p>
+                {removed.map((field) => (
+                  <button type="button" key={field.id} className="btn btn-secondary" disabled={full} onClick={() => append(structuredClone(field))}>
+                    <RotateCcw className="size-4" /> {field.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+        <div className="builder-preview">
+          <FormPreview schema={schema} />
+        </div>
+      </div>
+      {dialog}
+    </>
+  );
 }
-export function FormBuilder({siteId,admin}:{siteId:number;admin:boolean}){
- const {data,error,reload}=useAsync(()=>formsApi.get(siteId),[siteId]);const toast=useToast();
- const retire=async(version:number)=>{try{await formsApi.retire(siteId,version);toast(`版本 ${version} 已停用`);reload();}catch(e){toast(errorText(e),'error');}};
- if(error)return <ErrorBanner message={error}/>;if(!data)return <Loading/>;
- return <div className="space-y-5">{admin&&data.draft?<Editor key={`${siteId}-${data.draft.revision}-${data.published.version}`} siteId={siteId} state={data} onChanged={reload}/>:<><span>已發布 · v{data.published.version}</span><FormPreview schema={data.published.schema}/></>}{admin&&data.versions&&data.versions.length>1&&<section className="card p-4"><h2 className="font-semibold">發布紀錄</h2><p className="hint">舊程式碼仍可使用未停用的指定版本；停用後送出會收到明確錯誤。</p><ul className="mt-3 space-y-2">{data.versions.map(v=><li key={v.id} className="flex items-center justify-between text-sm"><span>v{v.version} · {v.published_at.slice(0,10)} {v.retired_at?'· 已停用':v.id===data.published.id?'· 目前版本':''}</span>{v.id!==data.published.id&&!v.retired_at&&<button className="btn btn-secondary text-xs" onClick={()=>void retire(v.version)}>停用版本 {v.version}</button>}</li>)}</ul></section>}</div>;
+
+function History({ state, onRetire }: { state: FormState; onRetire: (version: number) => Promise<void> }) {
+  const [ask, dialog] = useConfirm();
+  const versions = state.versions ?? [];
+  const retire = async (version: number) => {
+    const ok = await ask({
+      title: `停用版本 ${version}？`,
+      body: (
+        <ul className="list-inside list-disc">
+          <li>網站上還在用版本 {version} 的程式碼，送出時會收到錯誤，訪客的訊息進不來。</li>
+          <li>用版本 {version} 收到的來信，不能再執行 AI 分析。</li>
+          <li>停用之後不能恢復。</li>
+        </ul>
+      ),
+      confirmLabel: `停用版本 ${version}`,
+      danger: true,
+    });
+    if (ok) await onRetire(version);
+  };
+  return (
+    <section className="card p-4 sm:p-5">
+      <h2 className="font-semibold">發布紀錄</h2>
+      <p className="hint">指定舊版本的程式碼在停用之前都還能送出。確定網站都換成新版之後，再停用舊的。</p>
+      <ul className="version-list">
+        {versions.map((v) => (
+          <li key={v.id}>
+            <strong>v{v.version}</strong>
+            <span>{dateTime(v.published_at)}</span>
+            {v.id === state.published.id ? (
+              <Badge tone="green">目前版本</Badge>
+            ) : v.retired_at ? (
+              <Badge>已停用</Badge>
+            ) : (
+              <button type="button" className="btn btn-ghost" onClick={() => void retire(v.version)}>
+                停用版本 {v.version}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {dialog}
+    </section>
+  );
+}
+
+export function FormBuilder({ siteId, admin, onDirty }: { siteId: number; admin: boolean; onDirty: (dirty: boolean) => void }) {
+  const { data, error, reload } = useAsync(() => formsApi.get(siteId), [siteId]);
+  const toast = useToast();
+  const retire = async (version: number) => {
+    try {
+      await formsApi.retire(siteId, version);
+      toast(`版本 ${version} 已停用`);
+      await reload();
+    } catch (e) {
+      toast(errorText(e), "error");
+    }
+  };
+  if (!data) return error ? <ErrorBanner message={error} /> : <Loading />;
+  return (
+    <div className="flex flex-col gap-5">
+      {error && <ErrorBanner message={error} />}
+      {admin && data.draft ? (
+        <Editor
+          key={siteId}
+          siteId={siteId}
+          published={data.published}
+          draft={data.draft}
+          versions={data.versions ?? []}
+          onChanged={reload}
+          onDirty={onDirty}
+        />
+      ) : (
+        <>
+          <div>
+            <Badge tone="green">已發布 · v{data.published.version}</Badge>
+          </div>
+          <div className="max-w-2xl">
+            <FormPreview schema={data.published.schema} />
+          </div>
+        </>
+      )}
+      {admin && (data.versions?.length ?? 0) > 1 && <History state={data} onRetire={retire} />}
+    </div>
+  );
 }

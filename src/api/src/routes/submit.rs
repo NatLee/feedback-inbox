@@ -12,13 +12,12 @@ use crate::{
 };
 use axum::{
     body::to_bytes,
-    extract::{ConnectInfo, Path, Request, State},
+    extract::{Path, Request, State},
     http::{header, HeaderMap, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
 use serde_json::{json, Map, Value};
-use std::net::SocketAddr;
 const MAX_BODY_BYTES: usize = 65_536;
 #[derive(sqlx::FromRow)]
 struct FormSite {
@@ -89,7 +88,7 @@ fn page(title: &str, body: &str, embed: Option<&[String]>) -> AppResult<Response
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
             (header::CACHE_CONTROL, "no-store"),
         ],
-        forms::render::document(title, body),
+        forms::render::document(title, body, embed.is_some()),
     )
         .into_response();
     response.headers_mut().insert(
@@ -128,29 +127,22 @@ fn failure(
         response
     }
 }
+/// 打開網址就看不到表單（網址不對、不能嵌入、已經關閉）；這時候還沒有東西被送出。
+fn unavailable(error: AppError) -> AppResult<Response> {
+    let (status, message, _) = error.public_parts();
+    let body = format!(
+        "<h1>{}</h1><p class=\"muted\">請向提供連結的網站確認，或稍後再試。</p>",
+        escape_html(&message)
+    );
+    let mut response = page(&message, &body, None)?;
+    *response.status_mut() = status;
+    Ok(response)
+}
 fn header_text(headers: &HeaderMap, name: header::HeaderName, max: usize) -> String {
     headers
         .get(name)
         .and_then(|v| v.to_str().ok())
         .map(|v| truncate(v.trim(), max))
-        .unwrap_or_default()
-}
-fn client_ip(state: &AppState, req: &Request) -> String {
-    if state.config.trust_proxy {
-        if let Some(ip) = req
-            .headers()
-            .get("x-forwarded-for")
-            .and_then(|v| v.to_str().ok())
-            .and_then(|v| v.rsplit(',').next())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-        {
-            return truncate(ip, 60);
-        }
-    }
-    req.extensions()
-        .get::<ConnectInfo<SocketAddr>>()
-        .map(|i| i.0.ip().to_string())
         .unwrap_or_default()
 }
 fn parse_form(body: &[u8]) -> AppResult<Value> {
@@ -217,7 +209,11 @@ pub async fn submit(
             .and_then(|v| v.to_str().ok())
             .is_some_and(|s| s.contains("application/json"));
     let embed_mode = req.uri().path().ends_with("/embed");
-    let ip = client_ip(&state, &req);
+    // 訪客自己的位址：限制次數用，也跟訊息一起存
+    let client = state
+        .config
+        .clients
+        .resolve(&headers, access_kit::socket_peer(req.extensions()));
     let site = match find_site(&state, &key).await {
         Ok(Some(s)) => s,
         Ok(None) => {
@@ -279,7 +275,7 @@ pub async fn submit(
         Err(e) => return fail(e),
     };
     if !repeated {
-        if !state.submissions.allow(&ip) {
+        if !state.submissions.allow(&client.rate_key()) {
             return fail(AppError::TooManyRequests("送得太頻繁了，請稍後再試".into()));
         }
         let trap = input
@@ -356,7 +352,7 @@ pub async fn submit(
                 &site,
                 &version,
                 answers,
-                &ip,
+                &client.to_string(),
                 &headers,
                 submission_id.as_deref(),
                 &hash,
@@ -375,7 +371,7 @@ pub async fn submit(
     } else {
         let to = if embed_mode {
             format!("/f/{key}/embed/thanks")
-        } else if site.redirect_url.is_empty() {
+        } else if site.redirect_url.is_empty() || hosted(&state, &headers) {
             format!("/f/{key}/thanks")
         } else {
             site.redirect_url.clone()
@@ -383,6 +379,13 @@ pub async fn submit(
         (StatusCode::SEE_OTHER, [(header::LOCATION, to)]).into_response()
     };
     with_cors(response, &cors)
+}
+/// 從本站的表單頁送出的（網站自己的表單會帶別的 Origin，伺服器之間的請求沒有 Origin）。
+///
+/// Chromium 用表單頁的 form-action 檢查送出之後的每一次轉址，直接 303 到外部網址會被擋下：訊息收到了，
+/// 訪客卻停在原本的表單上。所以先到本站的感謝頁，再由那一頁換過去。
+fn hosted(state: &AppState, headers: &HeaderMap) -> bool {
+    headers.contains_key(header::ORIGIN) && auth::same_origin(headers, &state.config)
 }
 #[allow(clippy::too_many_arguments)]
 async fn store(
@@ -519,26 +522,16 @@ pub async fn form(
 ) -> AppResult<Response> {
     let embed_mode = req.uri().path().ends_with("/embed");
     let Some(site) = find_site(&state, &key).await? else {
-        return Ok(failure(
-            AppError::not_found("找不到這張表單"),
-            false,
-            None,
-            None,
-        ));
+        return unavailable(AppError::not_found("找不到這張表單"));
     };
     let origins = parse_list(&site.embed_origins);
     if embed_mode && origins.is_empty() {
-        return Ok(failure(
-            AppError::forbidden("這張表單尚未開放嵌入"),
-            false,
-            None,
-            None,
-        ));
+        return unavailable(AppError::forbidden("這張表單尚未開放嵌入"));
     }
     let embed = embed_mode.then_some(origins.as_slice());
     if !site.active {
         return page(
-            &site.name,
+            "這張表單已經關閉",
             "<h1>這張表單已經關閉</h1><p>不再收新的訊息。</p>",
             embed,
         );
@@ -546,7 +539,7 @@ pub async fn form(
     let version = forms::load_version(&state.db, site.id, None).await?;
     let action = format!("/f/{key}{}", if embed_mode { "/embed" } else { "" });
     page(
-        &site.name,
+        &version.schema.title,
         &forms::render::form(&version, &action, &auth::random_hex(16), &Value::Null, None),
         embed,
     )
@@ -557,12 +550,7 @@ pub async fn thanks(
     req: Request,
 ) -> AppResult<Response> {
     let Some(site) = find_site(&state, &key).await? else {
-        return Ok(failure(
-            AppError::not_found("找不到這張表單"),
-            false,
-            None,
-            None,
-        ));
+        return unavailable(AppError::not_found("找不到這張表單"));
     };
     let version = forms::load_version(&state.db, site.id, None).await?;
     let origins = parse_list(&site.embed_origins);
@@ -571,7 +559,17 @@ pub async fn thanks(
         .path()
         .ends_with("/embed/thanks")
         .then_some(origins.as_slice());
-    let back = if site.url.is_empty() {
+    // 設了「送出後轉去的網址」：這一頁只是中繼。重新整理是全新的瀏覽，不受表單頁的 form-action 限制。
+    if embed.is_none() && !site.redirect_url.is_empty() {
+        let to = escape_html(&site.redirect_url);
+        return page(
+            "已經收到你的訊息",
+            &format!("<meta http-equiv=\"refresh\" content=\"0;url={to}\"><span class=\"stamp\">收件回執</span><h1>已經收到你的訊息</h1><p>正在前往下一頁。</p><a class=\"button\" href=\"{to}\">繼續</a>"),
+            embed,
+        );
+    }
+    // 嵌入時訪客本來就在那個網站上，不用再給一個開新分頁的連結
+    let back = if site.url.is_empty() || embed.is_some() {
         String::new()
     } else {
         format!(
