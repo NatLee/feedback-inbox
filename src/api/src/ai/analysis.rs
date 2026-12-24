@@ -8,9 +8,11 @@ use crate::{
     state::AppState,
     workflow_audit,
 };
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::FromRow;
+use std::sync::LazyLock;
 #[derive(FromRow, Serialize)]
 pub struct Source {
     pub id: i64,
@@ -109,14 +111,14 @@ pub fn redact(text: &str, known: &[(&str, &str)]) -> AppResult<String> {
             result = result.replace(value, &format!("[{kind}]"));
         }
     }
-    use std::sync::LazyLock;
-    static EMAIL: LazyLock<Result<regex::Regex, regex::Error>> = LazyLock::new(|| {
-        regex::Regex::new(r"(?i)[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}")
+    // 若遮蔽規則有誤，停止分析，不能把未遮蔽的內容送給供應商。
+    static PATTERNS: LazyLock<Result<(Regex, Regex), regex::Error>> = LazyLock::new(|| {
+        Ok((
+            Regex::new(r"(?i)[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}")?,
+            Regex::new(r"(?:\+?[0-9][0-9 ()-]{7,}[0-9])")?,
+        ))
     });
-    static PHONE: LazyLock<Result<regex::Regex, regex::Error>> =
-        LazyLock::new(|| regex::Regex::new(r"(?:\+?[0-9][0-9 ()-]{7,}[0-9])"));
-    let email = EMAIL.as_ref().map_err(Clone::clone)?;
-    let phone = PHONE.as_ref().map_err(Clone::clone)?;
+    let (email, phone) = PATTERNS.as_ref().map_err(Clone::clone)?;
     let result = email.replace_all(&result, "[EMAIL]");
     Ok(phone.replace_all(&result, "[PHONE]").into_owned())
 }
@@ -444,7 +446,9 @@ pub async fn execute(state: &AppState, claim: &jobs::Claim) -> AppResult<()> {
     }
     match result {
         Err(error) => {
-            let code: String = serde_json::from_value(serde_json::to_value(error.kind)?)?;
+            let Value::String(code) = serde_json::to_value(error.kind)? else {
+                return Err(anyhow::anyhow!("AI error kind must be a string").into());
+            };
             let retry = error.is_retryable() && claim.attempt < 3;
             sqlx::query("UPDATE ai_runs SET state=?,error_code=?,error_message=? WHERE id=?")
                 .bind(if retry { "queued" } else { "failed" })
@@ -503,6 +507,17 @@ pub async fn execute(state: &AppState, claim: &jobs::Claim) -> AppResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn redacts_known_and_unlisted_contact_details() -> AppResult<()> {
+        let text = redact(
+            "王先生 amy@example.org +886-912-345-678",
+            &[("王先生", "NAME")],
+        )?;
+        assert_eq!(text, "[NAME] [EMAIL] [PHONE]");
+        Ok(())
+    }
+
     #[test]
     fn evidence_uses_unicode_scalars_and_drafts_require_known_approved_sources() {
         let input = Input {

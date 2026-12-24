@@ -72,7 +72,7 @@ fn with_cors(mut response: Response, cors: &Cors) -> Response {
 /// Only this private response extension exempts an explicitly rendered public embed from DENY.
 #[derive(Clone)]
 pub(super) struct Frameable;
-fn page(title: &str, body: &str, embed: Option<&[String]>) -> Response {
+fn page(title: &str, body: &str, embed: Option<&[String]>) -> AppResult<Response> {
     let mut policy =
         "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'"
             .to_owned();
@@ -83,10 +83,6 @@ fn page(title: &str, body: &str, embed: Option<&[String]>) -> Response {
             policy.push_str(origin);
         }
     }
-    let policy = match HeaderValue::from_str(&policy) {
-        Ok(header) => header,
-        Err(error) => return AppError::from(error).into_response(),
-    };
     let mut response = (
         [
             (header::CONTENT_TYPE, "text/html; charset=utf-8"),
@@ -95,13 +91,14 @@ fn page(title: &str, body: &str, embed: Option<&[String]>) -> Response {
         forms::render::document(title, body, embed.is_some()),
     )
         .into_response();
-    response
-        .headers_mut()
-        .insert(header::CONTENT_SECURITY_POLICY, policy);
+    response.headers_mut().insert(
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_str(&policy)?,
+    );
     if embed.is_some() {
         response.extensions_mut().insert(Frameable);
     }
-    response
+    Ok(response)
 }
 fn failure(
     error: AppError,
@@ -122,25 +119,24 @@ fn failure(
         } else {
             format!("<h1>沒有送出去</h1><p class=\"error\">{}</p><p class=\"muted\">請重新開啟表單網址，或稍後再試。</p>",escape_html(&message))
         };
-        let mut response = page("沒有送出去", &body, embed);
-        if response.status().is_success() {
-            *response.status_mut() = status;
-        }
+        let mut response = match page("沒有送出去", &body, embed) {
+            Ok(response) => response,
+            Err(error) => return error.into_response(),
+        };
+        *response.status_mut() = status;
         response
     }
 }
 /// 打開網址就看不到表單（網址不對、不能嵌入、已經關閉）；這時候還沒有東西被送出。
-fn unavailable(error: AppError, embed: Option<&[String]>) -> Response {
+fn unavailable(error: AppError) -> AppResult<Response> {
     let (status, message, _) = error.public_parts();
     let body = format!(
         "<h1>{}</h1><p class=\"muted\">請向提供連結的網站確認，或稍後再試。</p>",
         escape_html(&message)
     );
-    let mut response = page(&message, &body, embed);
-    if response.status().is_success() {
-        *response.status_mut() = status;
-    }
-    response
+    let mut response = page(&message, &body, None)?;
+    *response.status_mut() = status;
+    Ok(response)
 }
 fn header_text(headers: &HeaderMap, name: header::HeaderName, max: usize) -> String {
     headers
@@ -167,6 +163,11 @@ fn parse_form(body: &[u8]) -> AppResult<Value> {
         }
     }
     Ok(Value::Object(out))
+}
+fn canonical(value: &Value) -> Value {
+    let mut sorted = value.clone();
+    sorted.sort_all_objects();
+    sorted
 }
 fn submission_key(input: &Value, headers: &HeaderMap) -> AppResult<Option<String>> {
     let body = input.get("_submission_id").and_then(Value::as_str);
@@ -268,9 +269,7 @@ pub async fn submit(
         Ok(id) => id,
         Err(e) => return fail(e),
     };
-    let mut canonical = input.clone();
-    canonical.sort_all_objects();
-    let hash = auth::sha256_hex(&canonical.to_string());
+    let hash = auth::sha256_hex(&canonical(&input).to_string());
     let repeated = match receipt(&state, site.id, submission_id.as_deref(), &hash).await {
         Ok(r) => r,
         Err(e) => return fail(e),
@@ -523,30 +522,27 @@ pub async fn form(
 ) -> AppResult<Response> {
     let embed_mode = req.uri().path().ends_with("/embed");
     let Some(site) = find_site(&state, &key).await? else {
-        return Ok(unavailable(AppError::not_found("找不到這張表單"), None));
+        return unavailable(AppError::not_found("找不到這張表單"));
     };
     let origins = parse_list(&site.embed_origins);
     if embed_mode && origins.is_empty() {
-        return Ok(unavailable(
-            AppError::forbidden("這張表單尚未開放嵌入"),
-            None,
-        ));
+        return unavailable(AppError::forbidden("這張表單尚未開放嵌入"));
     }
     let embed = embed_mode.then_some(origins.as_slice());
     if !site.active {
-        return Ok(page(
+        return page(
             "這張表單已經關閉",
             "<h1>這張表單已經關閉</h1><p>不再收新的訊息。</p>",
             embed,
-        ));
+        );
     }
     let version = forms::load_version(&state.db, site.id, None).await?;
     let action = format!("/f/{key}{}", if embed_mode { "/embed" } else { "" });
-    Ok(page(
+    page(
         &version.schema.title,
         &forms::render::form(&version, &action, &auth::random_hex(16), &Value::Null, None),
         embed,
-    ))
+    )
 }
 pub async fn thanks(
     State(state): State<AppState>,
@@ -554,7 +550,7 @@ pub async fn thanks(
     req: Request,
 ) -> AppResult<Response> {
     let Some(site) = find_site(&state, &key).await? else {
-        return Ok(unavailable(AppError::not_found("找不到這張表單"), None));
+        return unavailable(AppError::not_found("找不到這張表單"));
     };
     let version = forms::load_version(&state.db, site.id, None).await?;
     let origins = parse_list(&site.embed_origins);
@@ -566,11 +562,11 @@ pub async fn thanks(
     // 設了「送出後轉去的網址」：這一頁只是中繼。重新整理是全新的瀏覽，不受表單頁的 form-action 限制。
     if embed.is_none() && !site.redirect_url.is_empty() {
         let to = escape_html(&site.redirect_url);
-        return Ok(page(
+        return page(
             "已經收到你的訊息",
             &format!("<meta http-equiv=\"refresh\" content=\"0;url={to}\"><span class=\"stamp\">收件回執</span><h1>已經收到你的訊息</h1><p>正在前往下一頁。</p><a class=\"button\" href=\"{to}\">繼續</a>"),
             embed,
-        ));
+        );
     }
     // 嵌入時訪客本來就在那個網站上，不用再給一個開新分頁的連結
     let back = if site.url.is_empty() || embed.is_some() {
@@ -582,14 +578,14 @@ pub async fn thanks(
             escape_html(&site.name)
         )
     };
-    Ok(page(
+    page(
         "已經收到你的訊息",
         &format!(
             "<span class=\"stamp\">收件回執</span><h1>已經收到你的訊息</h1><p>{}</p>{back}",
             escape_html(&version.schema.success_message)
         ),
         embed,
-    ))
+    )
 }
 
 #[cfg(test)]
@@ -597,14 +593,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn invalid_embed_policy_returns_an_error_without_enabling_framing() {
-        let origins = ["https://example.com\n".to_owned()];
-        let response = page("Form", "", Some(&origins));
+    fn invalid_frame_policy_never_renders_an_embeddable_page() {
+        let origins = ["https://example.org\ninvalid".to_owned()];
+        assert!(matches!(
+            page("", "", Some(&origins)),
+            Err(AppError::Internal(_))
+        ));
+        let response = failure(AppError::bad("invalid"), false, Some(&origins), None);
         assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
         assert!(response.extensions().get::<Frameable>().is_none());
+    }
 
-        let response = failure(AppError::bad("invalid form"), false, Some(&origins), None);
-        assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        assert!(response.extensions().get::<Frameable>().is_none());
+    #[test]
+    fn canonical_hash_input_sorts_nested_keys_but_keeps_array_order() {
+        let value = json!({"z": [{"b":1, "a":2}, 0], "a":3});
+        assert_eq!(
+            canonical(&value).to_string(),
+            r#"{"a":3,"z":[{"a":2,"b":1},0]}"#
+        );
     }
 }

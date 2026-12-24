@@ -37,6 +37,7 @@ pub async fn build_state(config: Config) -> Result<AppState> {
 
 pub fn app(state: AppState) -> Router {
     let Some(kit) = state.access.get() else {
+        tracing::error!("access kit is not initialized");
         return Router::new().fallback(|| async { axum::http::StatusCode::SERVICE_UNAVAILABLE });
     };
     let core = kit.router();

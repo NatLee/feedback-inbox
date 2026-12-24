@@ -167,7 +167,7 @@ pub async fn save(
     .await?;
     let result = draft(&mut tx, feedback)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("儲存後找不到回覆草稿"))?;
+        .ok_or(sqlx::Error::RowNotFound)?;
     tx.commit().await?;
     Ok(result)
 }
@@ -354,7 +354,7 @@ pub async fn reject(
     .await?;
     let result = draft(&mut tx, feedback)
         .await?
-        .ok_or_else(|| anyhow::anyhow!("儲存後找不到回覆草稿"))?;
+        .ok_or(sqlx::Error::RowNotFound)?;
     tx.commit().await?;
     Ok(result)
 }
@@ -513,7 +513,7 @@ pub async fn execute(state: &AppState, claim: &jobs::Claim) -> AppResult<()> {
     if o.state != "queued" {
         return Err(AppError::conflict("寄送已開始或停止"));
     }
-    let mailer = match &state.mailer {
+    let mailer = match state.mailer.as_ref() {
         Some(mailer) if recheck(&mut tx, state, &o).await.is_ok() => mailer,
         _ => {
             sqlx::query("UPDATE outbound_replies SET state='cancelled',error_code='authority_policy_or_source_changed' WHERE id=? AND state='queued'").bind(id).execute(&mut *tx).await?;

@@ -13,7 +13,7 @@ Feedback Inbox is the backend and team inbox for website contact forms. A site p
 - `crates/access-kit`: vendored, hash-checked access core (API keys, OAuth, MCP, provider binding, registration). Read its `INTERFACES.md` before touching the adapter.
 - `crates/ai-kit`: public, generic AI provider transport (OpenAI, Anthropic, Ollama).
 - `deploy/` nginx configs; `Dockerfile` (targets `runtime`, `frontend`, `standalone`); `docker-compose.yml`.
-- `docs/`: `api.md`, `access.md`, `forms-ai.md`, `nginx-deployment.md`, dated verification records, capture/verify scripts, `images/` (README screenshots), `fixtures/` (local AI provider fixture).
+- `docs/`: `tour.md`, `configuration.md`, `accounts.md`, `development.md` (each with a `.zh_tw.md` twin; everything the README used to spell out), `api.md`, `access.md`, `forms-ai.md`, `nginx-deployment.md`, dated verification records, capture/verify scripts, `images/` (screenshots; `images/gallery/` holds the README's 1200x750 crops), `fixtures/` (local AI provider fixture).
 - `.cargo/config.toml`: turns incremental compilation off for every crate in the repo.
 
 ## Commands
@@ -44,7 +44,7 @@ docker compose up -d --build                          # nginx + API on http://12
 
 To run the backend as one self-contained instance (what the smoke test and capture scripts expect), build the frontend first and set, by name: `FI_BIND`, `FI_DATA_DIR`, `FI_STATIC_DIR` (the absolute path of `src/web/dist`; the default is relative to the working directory), `FI_PUBLIC_URL` and `ACCESS_PUBLIC_URL` (identical), a raised `FI_RATE_LIMIT`, and throwaway `FI_AI_SECRET_KEY` / `FI_DEMO_PASSWORD`. Use a new data directory and never a database holding real data.
 
-Re-capturing README screenshots (details, ports and quirks in `context/verification.md`):
+Re-capturing the screenshots (details, ports and quirks in `context/verification.md`):
 
 - `docs/capture-screenshots.py`: `DEMO_URL`, `DEMO_PASSWORD`, optional `DEMO_USERNAME`; browser via `PLAYWRIGHT_CHROMIUM_EXECUTABLE` or `PLAYWRIGHT_CHANNEL`.
 - `docs/capture-workflow.py`: the same, plus `DEMO_DATABASE_PATH`; video needs ffmpeg.
@@ -59,7 +59,7 @@ Run Python with `PYTHONDONTWRITEBYTECODE=1` so no `docs/__pycache__/` is left be
 - Reply to the owner in Traditional Chinese. UI text is Traditional Chinese.
 - No secrets, tokens or real customer names or data, anywhere (code, docs, screenshots, fixtures). Demo data is synthetic and uses example domains. Scripts take credentials from environment variables; never commit `.env` or a database.
 - This repository is going public. Do not name the original company, its customers or products, or the legacy project, and do not copy legacy code. `context/legacy-origin.md` describes the origin neutrally; keep it that way.
-- The README is bilingual: `README.md` (English) and `README.zh_tw.md` (Traditional Chinese) have the same structure, screenshots and commands, and change together. UI labels in the English file stay in Chinese with an English gloss. Check image paths afterwards (commands in `context/verification.md`).
+- The README is bilingual: `README.md` (English) and `README.zh_tw.md` (Traditional Chinese) have the same structure, screenshots and commands, and change together. The README stays a short introduction; details go to the bilingual pages under `docs/`. UI labels in the English file stay in Chinese with an English gloss. Check image paths afterwards (commands in `context/verification.md`).
 - User-visible changes get a line under `## [Unreleased]` in `CHANGELOG.md` (Keep a Changelog, English).
 - Do not weaken, skip or delete tests to make them pass.
 - Rust incremental compilation is off (`[build] incremental = false` in `.cargo/config.toml`) because incremental caches under `target/` filled the disk on the owner's machine. Do not override it with `CARGO_INCREMENTAL=1`. Run `cargo clean` (at the repository root) when you finish a work session.
@@ -78,11 +78,10 @@ Run Python with `PYTHONDONTWRITEBYTECODE=1` so no `docs/__pycache__/` is left be
 ## Known gaps (as of 2026-12-08)
 
 - 2026-12-25: both Compose images were built and started under a throwaway project; `docs/smoke-test.sh`, separate form limits and stored addresses for two visitors, forged `X-Forwarded-For` values, the API health check, gzip, cache headers and the missing-asset 404 passed through nginx.
-- `docs/images/forms-ai-policy.png` still shows the former 1,000-token default; retake it with the next `verify-forms-ai.py` run.
 - `docs/verify-forms-ai.py` and `docs/verify-forms-ai-restart.py` were not run as-is in December (they need the Docker Compose stack, Mailpit and fixed ports). The current `forms-ai-*` images (2026-12-25) come from an equivalent native run with a Mailpit-compatible local test SMTP server, and `docs/forms-ai.md` says so. The `access-*` images were re-captured on 2026-12-25 with `docs/capture-access.py --mock-providers`, so they show linked accounts.
 - `docs/forms-ai-*-results.json` and `docs/themed-motion-style-audit.json` are from earlier runs; `docs/access-qa.json` is from the 2026-12-25 run. The verification write-ups in `docs/` describe older visuals.
 - Real SMTP delivery, third-party webhooks, paid AI providers and GitHub / Google sign-in are not covered by any recorded verification; tests use local fixtures.
-- The English README has not been reviewed by a native speaker, and the `docs/` pages it links to are in Chinese only.
+- The English README has not been reviewed by a native speaker, and the forms / AI, access and API pages it links to are in Chinese only.
 - 2026-12-08: names of the private sibling projects were removed from the current tree: the design specs `docs/superpowers/specs/2026-11-27-themed-motion-design.md` and `2026-11-27-access-design.md` (now labelled 「私有儀表板 A／B／C」, private dashboards A/B/C), `docs/registration-verification.md`, `docs/verify-registration.py` (the admin page now comes from `--admin-path`, default `/settings`), unused fixture fields in `src/web/src/registration/ProfileName.test.tsx`, and the vendored `crates/access-kit` `INTERFACES.md` / `VERIFICATION.md` (`SNAPSHOT.json` regenerated; the four public copies are identical). Older git history still contains the names; it was deliberately not rewritten. Do not add such names back.
 
 ## Context records
