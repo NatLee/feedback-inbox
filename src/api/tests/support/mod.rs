@@ -60,7 +60,7 @@ impl TestApp {
             public_url: Some("https://inbox.example.com".into()),
             public_origin: Some("https://inbox.example.com".into()),
             cookie_secure: false,
-            trust_proxy: false,
+            clients: access_kit::ClientResolver::default(),
             rate_limit,
             smtp,
             workflow,

@@ -12,23 +12,22 @@ jobs:
   api:
     name: API (Rust)
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: src/api
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: src/api
       - name: Format
-        run: cargo fmt --check
+        run: cargo fmt --all --check
       - name: Lint
-        run: cargo clippy --all-targets --locked -- -D warnings
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - name: Check production panic paths
+        run: cargo clippy --workspace --locked -- -D clippy::panic -D clippy::unwrap_used -D clippy::expect_used
       - name: Test
-        run: cargo test --locked
+        run: cargo test --workspace --locked
+      - name: Test the access kit with every feature
+        run: cargo test -p access-kit --all-features --locked
 
   web:
     name: Web (React)

@@ -2,11 +2,12 @@ import {Providers} from "../ai/Providers";
 import { AccountRegistrationStatus } from "../registration/AccountRegistrationStatus";
 import { RegistrationAdmin } from "../registration/RegistrationAdmin";
 import { KeyRound, Pencil, UserPlus } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
 import { api } from "../api";
 import { PageBody } from "../components/Layout";
-import { Badge, Dialog, ErrorBanner, Loading, PageHeader, Spinner, useToast } from "../components/ui";
+import { Badge, Dialog, ErrorBanner, Loading, PageHeader, Spinner, useConfirm, useToast } from "../components/ui";
 import { useApp, useUser } from "../context";
+import { DISPLAY_NAME_MAX, USERNAME, USERNAME_HINT, usernameOk } from "../lib/accountRules";
 import { ROLE_LABEL, dateTime } from "../lib/format";
 import { errorText, useAsync } from "../lib/hooks";
 import { PASSWORD_HINT, passwordLengthOk } from "../lib/passwordRules";
@@ -14,14 +15,14 @@ import type { Account, Role } from "../types";
 
 function Section({ title, hint, actions, children }: { title: string; hint?: string; actions?: ReactNode; children: ReactNode }) {
   return (
-    <section className="card mb-4">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-100 px-4 py-3 sm:px-5 dark:border-zinc-800">
+    <section className="card">
+      <header className="card-heading flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold">{title}</h2>
-          {hint && <p className="text-xs text-zinc-500 dark:text-zinc-400">{hint}</p>}
+          <h2>{title}</h2>
+          {hint && <p>{hint}</p>}
         </div>
         {actions}
-      </div>
+      </header>
       {children}
     </section>
   );
@@ -54,7 +55,7 @@ function Profile() {
   return (
     <Section title="個人資料" hint={`帳號 ${user.username}・${ROLE_LABEL[user.role]}`}>
       <form
-        className="flex max-w-md flex-col gap-3 p-4 sm:p-5"
+        className="flex flex-col gap-3 p-4 sm:p-5"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
@@ -64,7 +65,7 @@ function Profile() {
           <label className="label" htmlFor="me-name">
             顯示名稱
           </label>
-          <input id="me-name" className="input" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+          <input id="me-name" className="input" value={name} maxLength={DISPLAY_NAME_MAX} onChange={(e) => setName(e.target.value)} />
           <p className="hint">同事在備註和處理紀錄上看到的名字。</p>
         </div>
         <div>
@@ -121,7 +122,7 @@ function Password() {
   return (
     <Section title="密碼">
       <form
-        className="flex max-w-md flex-col gap-3 p-4 sm:p-5"
+        className="flex flex-col gap-3 p-4 sm:p-5"
         onSubmit={(e) => {
           e.preventDefault();
           void save();
@@ -169,7 +170,7 @@ function Password() {
           {mismatch && <p className="mt-1 text-xs text-rose-600 dark:text-rose-400">兩次打的不一樣</p>}
         </div>
         {error && <ErrorBanner message={error} />}
-        <button className="btn btn-primary self-start" disabled={busy || !current || !passwordLengthOk(next) || next !== again}>
+        <button className="btn btn-secondary self-start" disabled={busy || !current || !passwordLengthOk(next) || next !== again}>
           {busy ? <Spinner /> : <KeyRound className="size-4" />} 改密碼
         </button>
       </form>
@@ -208,7 +209,13 @@ function AccountDialog({
     setError(null);
   }, [open, account]);
 
-  const save = async () => {
+  const formId = useId();
+  const dirty = account
+    ? displayName !== account.display_name || email !== account.email || password !== ""
+    : !!(username || displayName || email || password);
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!ready || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -224,32 +231,34 @@ function AccountDialog({
         toast(`建立了帳號 ${username.trim()}`);
       }
       onSaved();
-    } catch (e) {
-      setError(errorText(e));
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
   };
 
-  const ready = account ? password === "" || passwordLengthOk(password) : username.trim().length >= 3 && passwordLengthOk(password);
+  const ready = account ? password === "" || passwordLengthOk(password) : usernameOk(username.trim()) && passwordLengthOk(password);
 
   return (
     <Dialog
       open={open}
       title={account ? `編輯帳號 ${account.username}` : "新增帳號"}
       onClose={onClose}
-      footer={
+      discard={dirty ? "填好的內容還沒儲存。" : false}
+      footer={(requestClose) => (
         <>
-          <button className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={requestClose}>
             取消
           </button>
-          <button className="btn btn-primary" disabled={busy || !ready} onClick={() => void save()}>
-            {busy && <Spinner />} {account ? "儲存" : "建立"}
+          <button className="btn btn-primary" form={formId} disabled={busy || !ready}>
+            {busy && <Spinner />}
+            {account ? "儲存" : "建立"}
           </button>
         </>
-      }
+      )}
     >
-      <div className="flex flex-col gap-3">
+      <form id={formId} className="flex flex-col gap-3" onSubmit={(e) => void save(e)}>
         {!account && (
           <div>
             <label className="label" htmlFor="acct-username">
@@ -259,10 +268,11 @@ function AccountDialog({
               id="acct-username"
               className="input"
               autoComplete="off"
+              maxLength={USERNAME.max}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
-            <p className="hint">3 到 32 個字元：英文字母、數字、. _ -。建立之後不能改。</p>
+            <p className="hint">{USERNAME_HINT}。建立之後不能改。</p>
           </div>
         )}
         <div>
@@ -272,7 +282,7 @@ function AccountDialog({
           <input
             id="acct-name"
             className="input"
-            maxLength={100}
+            maxLength={DISPLAY_NAME_MAX}
             placeholder={account ? "" : "不填就用帳號"}
             value={displayName}
             onChange={(e) => setDisplayName(e.target.value)}
@@ -319,7 +329,7 @@ function AccountDialog({
           </div>
         )}
         {error && <ErrorBanner message={error} />}
-      </div>
+      </form>
     </Dialog>
   );
 }
@@ -328,6 +338,7 @@ function Accounts({ accounts, error, reload }: { accounts?: Account[]; error: st
   const me = useUser();
   const toast = useToast();
   const [dialog, setDialog] = useState<{ account?: Account } | null>(null);
+  const [ask, confirmDialog] = useConfirm();
 
   const change = async (account: Account, input: { role?: Role; disabled?: boolean }) => {
     try {
@@ -336,6 +347,29 @@ function Accounts({ accounts, error, reload }: { accounts?: Account[]; error: st
     } catch (e) {
       toast(errorText(e), "error");
     }
+  };
+
+  const changeRole = async (account: Account, role: Role) => {
+    const promote = role === "admin";
+    const ok = await ask({
+      title: promote ? `讓 ${account.username} 成為管理員？` : `把 ${account.username} 改成一般成員？`,
+      body: promote
+        ? "管理員看得到所有網站的訊息，也能管理帳號、刪除網站和更換密鑰。"
+        : "之後只看得到自己負責的網站，不能再管理網站和帳號。",
+      confirmLabel: promote ? "改成管理員" : "改成成員",
+    });
+    if (ok) await change(account, { role });
+  };
+  const toggleDisabled = async (account: Account) => {
+    const ok =
+      account.disabled ||
+      (await ask({
+        title: `停用帳號 ${account.username}？`,
+        body: `${account.display_name} 會馬上被登出，之後不能登入，用這個帳號建立的 API 金鑰也會停用。留下的備註和處理紀錄都還在，之後可以重新啟用。`,
+        confirmLabel: "停用帳號",
+        danger: true,
+      }));
+    if (ok) await change(account, { disabled: !account.disabled });
   };
 
   return (
@@ -371,7 +405,7 @@ function Accounts({ accounts, error, reload }: { accounts?: Account[]; error: st
               {accounts.map((a) => {
                 const self = a.id === me.id;
                 return (
-                  <tr key={a.id} className={a.disabled ? "text-zinc-400 dark:text-zinc-500" : ""}>
+                  <tr key={a.id} className={a.disabled ? "text-zinc-500 dark:text-zinc-400" : ""}>
                     <td className="td">
                       <span className="font-semibold">{a.display_name}</span>
                       <span className="ml-2 font-mono text-xs text-zinc-500 dark:text-zinc-400">{a.username}</span>
@@ -389,13 +423,13 @@ function Accounts({ accounts, error, reload }: { accounts?: Account[]; error: st
                         aria-label={`${a.username} 的角色`}
                         value={a.role}
                         disabled={self || (a.account_status !== undefined && a.account_status !== "active")}
-                        onChange={(e) => void change(a, { role: e.target.value as Role })}
+                        onChange={(e) => void changeRole(a, e.target.value as Role)}
                       >
                         <option value="member">{ROLE_LABEL.member}</option>
                         <option value="admin">{ROLE_LABEL.admin}</option>
                       </select>
                     </td>
-                    <td className="td">{a.email || <span className="text-zinc-400 dark:text-zinc-500">沒填</span>}</td>
+                    <td className="td">{a.email || <span className="text-zinc-500 dark:text-zinc-400">沒填</span>}</td>
                     <td className="td text-right tabular-nums">{a.site_count}</td>
                     <td className="td whitespace-nowrap">{dateTime(a.created_at)}</td>
                     <td className="td text-right whitespace-nowrap">
@@ -405,11 +439,7 @@ function Accounts({ accounts, error, reload }: { accounts?: Account[]; error: st
                       {!self && (!a.account_status || a.account_status === "active") && (
                         <button
                           className="btn btn-ghost px-2 py-1 text-xs"
-                          onClick={() => {
-                            if (a.disabled || window.confirm(`停用 ${a.username}？對方會馬上被登出，之後不能登入。`)) {
-                              void change(a, { disabled: !a.disabled });
-                            }
-                          }}
+                          onClick={() => void toggleDisabled(a)}
                         >
                           {a.disabled ? "重新啟用" : "停用"}
                         </button>
@@ -431,6 +461,7 @@ function Accounts({ accounts, error, reload }: { accounts?: Account[]; error: st
           void reload();
         }}
       />
+      {confirmDialog}
     </Section>
   );
 }
@@ -443,11 +474,15 @@ export function Settings() {
   return (
     <PageBody>
       <PageHeader title="設定" subtitle={admin ? "你的帳號，以及團隊的帳號。" : "你的帳號。"} />
-      <Profile />
-      <Password />
-      {admin && <Providers />}
-      {admin && <RegistrationAdmin onReviewed={() => void accounts.reload()} />}
-      {admin && <Accounts accounts={accounts.data} error={accounts.error} reload={accounts.reload} />}
+      <div className="flex flex-col gap-5">
+        <div className="grid items-start gap-5 lg:grid-cols-2">
+          <Profile />
+          <Password />
+        </div>
+        {admin && <Accounts accounts={accounts.data} error={accounts.error} reload={accounts.reload} />}
+        {admin && <RegistrationAdmin onReviewed={() => void accounts.reload()} />}
+        {admin && <Providers />}
+      </div>
     </PageBody>
   );
 }

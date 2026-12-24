@@ -124,10 +124,9 @@ async def main():
         assert human['state']=='sent' and human['mode']=='human'
         await settle(page)
         await page.screenshot(path=str(OUT/'forms-ai-detail.png'),full_page=True,animations='disabled')
-        await page.locator('section').filter(has=page.get_by_role('heading',name='這封信，會寄給來信者',exact=True)).screenshot(path=str(OUT/'forms-ai-reply.png'),animations='disabled')
+        await page.locator('section').filter(has=page.get_by_role('heading',name='已經回覆來信者',exact=True)).screenshot(path=str(OUT/'forms-ai-reply.png'),animations='disabled')
         # Configure future-only automatic templates through the real application UI.
-        await page.goto(BASE+f'/sites/{sid}')
-        await page.get_by_role('button',name='AI 與回覆',exact=True).click()
+        await page.goto(BASE+f'/sites/{sid}?tab=ai')
         await page.get_by_label('收到新來信後產生建議',exact=False).check()
         await page.get_by_label('啟用未來來信的範本自動回覆',exact=True).check()
         await page.get_by_role('button',name='儲存並啟用未來自動回覆',exact=True).click()
@@ -184,12 +183,12 @@ async def main():
         embed_headers=(await context.request.get(BASE+f'/f/{key}/embed')).headers
         assert 'x-frame-options' not in embed_headers and 'http://127.0.0.1:19088' in embed_headers['content-security-policy']
         assert (await context.request.get(BASE+'/api/meta')).headers['x-frame-options']=='DENY'
-        await page.goto(BASE+f'/sites/{sid}');await page.get_by_role('button',name='發布與嵌入',exact=True).click();await page.get_by_role('button',name='開始安裝測試',exact=True).click();await page.get_by_role('button',name='從本站送出合成測試',exact=True).click();await expect(page.get_by_text('已收到 1 / 5 則',exact=True)).to_be_visible()
+        await page.goto(BASE+f'/sites/{sid}?tab=publish');await page.get_by_role('button',name='開始安裝測試',exact=True).click();await page.get_by_role('button',name='從本站送出合成測試',exact=True).click();await expect(page.get_by_text('已收到 1 / 5 則',exact=True)).to_be_visible()
         await settle(page);await page.screenshot(path=str(OUT/'forms-ai-integrations.png'),full_page=True,animations='disabled')
         await page.goto(BASE+'/settings');await page.get_by_role('button',name='管理 AI 供應商',exact=True).click();await expect(page.get_by_text('本機驗證模型 '+RUN,exact=True)).to_be_visible();await settle(page);await page.screenshot(path=str(OUT/'forms-ai-providers.png'),full_page=True,animations='disabled')
         await page.goto(BASE+'/review');await expect(page.get_by_text('嵌入表單範例 '+RUN,exact=True)).to_be_visible();await settle(page);await page.screenshot(path=str(OUT/'forms-ai-review.png'),full_page=True,animations='disabled')
-        await page.set_viewport_size({'width':390,'height':844});await page.goto(BASE+f'/inbox/{fid}');await expect(page.get_by_label('客戶回覆內文',exact=True)).to_be_visible();await settle(page);await page.screenshot(path=str(OUT/'forms-ai-mobile.png'),full_page=True,animations='disabled')
-        await page.evaluate("localStorage.setItem('fi.theme','dark')");await page.reload();await expect(page.get_by_label('客戶回覆內文',exact=True)).to_be_visible();await settle(page);await page.screenshot(path=str(OUT/'forms-ai-mobile-dark.png'),full_page=True,animations='disabled')
+        await page.set_viewport_size({'width':390,'height':844});await page.goto(BASE+f'/inbox/{fid}');await expect(page.get_by_role('heading',name='已經回覆來信者')).to_be_visible();await settle(page);await page.screenshot(path=str(OUT/'forms-ai-mobile.png'),full_page=True,animations='disabled')
+        await page.evaluate("localStorage.setItem('fi.theme','dark')");await page.reload();await expect(page.get_by_role('heading',name='已經回覆來信者')).to_be_visible();await settle(page);await page.screenshot(path=str(OUT/'forms-ai-mobile-dark.png'),full_page=True,animations='disabled')
         assert not errors,errors
         for server in servers:server.shutdown()
         result={'site_id':sid,'human_feedback_id':fid,'automatic_feedback_id':auto_id,'human_mail_count':len(addressed(human_email)),'automatic_mail_count':len(addressed(auto_email)),'staff_mail_count_before_iframe':len(addressed('staff-'+RUN+'@example.test')),'browser_errors':errors,'screenshots':'docs/images/forms-ai-*.png','fixture_provider':'Ollama protocol; no real model','mail_transport':'Mailpit only'}

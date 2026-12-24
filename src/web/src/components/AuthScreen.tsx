@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { ErrorBanner, Spinner } from "../components/ui";
 import { useApp } from "../context";
 import { errorText } from "../lib/hooks";
+import { DISPLAY_NAME_ERROR, USERNAME_ERROR, USERNAME_HINT, displayNameOk, usernameOk } from "../lib/accountRules";
 import { PASSWORD_ERROR, PASSWORD_HINT, passwordLengthOk } from "../lib/passwordRules";
 
 /** Shared themed account surface; lifecycle is owned by the route pages. */
@@ -24,9 +25,9 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
     if (submitting.current) return;
     setError(null);
     if (setupRequired) {
-      if (!/^[a-zA-Z0-9._-]{3,32}$/.test(username.trim())) { setError("帳號要 3 到 32 個字元，只能用英數字和 _ . -"); return; }
+      if (!usernameOk(username.trim())) { setError(USERNAME_ERROR); return; }
       if (!passwordLengthOk(password)) { setError(PASSWORD_ERROR); return; }
-      if ([...displayName.trim()].length > 40) { setError("顯示名稱最多 40 個字元"); return; }
+      if (!displayNameOk(displayName)) { setError(DISPLAY_NAME_ERROR); return; }
       if (password !== confirmation) { setError("兩次輸入的密碼不一致"); return; }
     }
     submitting.current = true;
@@ -115,7 +116,7 @@ export function AuthScreen({ setupRequired, children }: { setupRequired: boolean
           />
           {setupRequired && (
             <>
-              <p className="hint">3 到 32 個字元：英文字母、數字、. _ -</p>
+              <p className="hint">{USERNAME_HINT}</p>
               <label className="label mt-3" htmlFor="login-display-name">
                 顯示名稱
               </label>

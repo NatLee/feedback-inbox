@@ -14,11 +14,14 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { useApp, useUser } from "../context";
 import { ROLE_LABEL } from "../lib/format";
+import { useModal } from "../lib/modal";
 import { applyTheme, storedTheme, type ThemeChoice } from "../lib/theme";
+import { ErrorBoundary } from "./ErrorBoundary";
+import { Loading } from "./ui";
 
 interface NavItem {
   to: string;
@@ -146,6 +149,8 @@ export function Layout() {
   const location = useLocation();
 
   useEffect(() => setOpen(false), [location.pathname]);
+  const drawer = useRef<HTMLDivElement>(null);
+  useModal(drawer, open, () => setOpen(false));
 
   return (
     <div className="desk-app min-h-screen lg:flex">
@@ -175,12 +180,17 @@ export function Layout() {
       </header>
 
       {open && (
-        <div className="fixed inset-0 z-40 lg:hidden">
+        <div ref={drawer} className="fixed inset-0 z-40 lg:hidden">
           <div
             className="absolute inset-0 bg-zinc-950/50"
             onClick={() => setOpen(false)}
           />
-          <div className="desk-drawer absolute inset-y-0 left-0 flex w-72 max-w-full flex-col gap-6 px-4 py-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="選單"
+            className="desk-drawer absolute inset-y-0 left-0 flex w-72 max-w-full flex-col gap-6 px-4 py-4"
+          >
             <div className="flex items-center justify-between px-2">
               <Brand />
               <button
@@ -200,7 +210,19 @@ export function Layout() {
       )}
 
       <main className="min-w-0 flex-1">
-        <Outlet />
+        <ErrorBoundary resetKey={location.pathname}>
+          <Suspense
+            fallback={
+              <PageBody>
+                <div className="calm-loading">
+                  <Loading />
+                </div>
+              </PageBody>
+            }
+          >
+            <Outlet />
+          </Suspense>
+        </ErrorBoundary>
       </main>
     </div>
   );

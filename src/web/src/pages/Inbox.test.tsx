@@ -94,3 +94,75 @@ test("訊息頁可以改狀態、加備註，成員看不到刪除", async () =>
   // 自己寫的備註可以刪
   expect(screen.getByTitle("刪除備註")).toBeInTheDocument();
 });
+
+test("最後一頁的訊息都處理完，會退到還有訊息的那一頁", async () => {
+  const pages: string[] = [];
+  fakeApi({
+    ...signedIn(),
+    "GET /feedback": (_body, url) => {
+      const page = url.searchParams.get("page") ?? "1";
+      pages.push(page);
+      return page === "2"
+        ? { items: [], total: 25, page: 2, per_page: 25 }
+        : { items: [item(1)], total: 25, page: 1, per_page: 25 };
+    },
+  });
+  renderApp("/inbox?status=new&page=2");
+  expect(await screen.findByText("第 1 則訊息")).toBeInTheDocument();
+  expect(pages).toEqual(["2", "1"]);
+});
+
+test("點側欄的收件匣會清掉搜尋，框裡的字也一起清掉", async () => {
+  fakeApi({ ...signedIn(), "GET /feedback": () => ({ items: [item(1)], total: 1, page: 1, per_page: 25 }) });
+  renderApp("/inbox?q=報價");
+  expect(await screen.findByLabelText("搜尋")).toHaveValue("報價");
+  await userEvent.click(screen.getByRole("link", { name: "收件匣" }));
+  await waitFor(() => expect(screen.getByLabelText("搜尋")).toHaveValue(""));
+});
+
+test("分類打完才查一次，不是每個字查一次", async () => {
+  const queries: (string | null)[] = [];
+  fakeApi({
+    ...signedIn(),
+    "GET /feedback": (_body, url) => {
+      queries.push(url.searchParams.get("category"));
+      return { items: [item(1)], total: 1, page: 1, per_page: 25 };
+    },
+  });
+  renderApp("/inbox");
+  await userEvent.click(await screen.findByRole("button", { name: "更多篩選" }));
+  await userEvent.type(screen.getByLabelText("分類篩選"), "產品問題");
+  await waitFor(() => expect(queries).toContain("產品問題"));
+  expect(queries).toEqual([null, "產品問題"]);
+  expect(screen.getByRole("button", { name: "更多篩選（1）" })).toHaveAttribute("aria-expanded", "true");
+});
+
+test("換了條件、新的還沒回來時，不會把舊的筆數當成新的", async () => {
+  let finish!: (value: unknown) => void;
+  const slow = new Promise((resolve) => (finish = resolve));
+  fakeApi({
+    ...signedIn(),
+    "GET /feedback": (_body, url) =>
+      url.searchParams.get("status") === "done" ? slow : { items: [item(1)], total: 43, page: 1, per_page: 25 },
+  });
+  renderApp("/inbox");
+  expect(await screen.findByText("共 43 則")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("tab", { name: "已完成" }));
+  expect(await screen.findByText("正在套用新的條件…")).toBeInTheDocument();
+  expect(screen.queryByText("共 43 則")).not.toBeInTheDocument();
+  finish({ items: [item(2, { status: "done" })], total: 1, page: 1, per_page: 25 });
+  expect(await screen.findByText("共 1 則")).toBeInTheDocument();
+});
+
+test("從篩選過的清單打開訊息，返回時還是同一份清單", async () => {
+  fakeApi({
+    ...signedIn(),
+    "GET /feedback": () => ({ items: [item(5)], total: 1, page: 1, per_page: 25 }),
+    "GET /feedback/5": () => detail,
+  });
+  renderApp("/inbox?status=open&site_id=7");
+  await userEvent.click(await screen.findByText("第 5 則訊息"));
+  await screen.findByRole("heading", { name: /王小明/ });
+  const back = screen.getAllByRole("link", { name: "收件匣" }).at(-1);
+  expect(back).toHaveAttribute("href", "/inbox?status=open&site_id=7");
+});

@@ -4,6 +4,7 @@ import { api } from "../api";
 import { ErrorBanner, Spinner } from "../components/ui";
 import { useApp } from "../context";
 import { continuation, registrationRequest, safeRegistrationNext, type Policy } from "./api";
+import { DISPLAY_NAME_ERROR, DISPLAY_NAME_MAX, USERNAME, USERNAME_ERROR, USERNAME_HINT, displayNameOk, usernameOk } from "../lib/accountRules";
 import { PASSWORD_ERROR, PASSWORD_HINT, passwordLengthOk } from "../lib/passwordRules";
 import "./registration.css";
 const providerName: Record<string, string> = { google: "Google", github: "GitHub" };
@@ -35,9 +36,9 @@ export function RegisterForm() {
   async function submit() {
     if (locked.current) return;
     setError("");
-    if (!/^[a-zA-Z0-9._-]{3,64}$/.test(username.trim())) { setError("帳號需為 3 到 64 個英數字或 . _ -"); return; }
+    if (!usernameOk(username.trim())) { setError(USERNAME_ERROR); return; }
     if (!passwordLengthOk(password)) { setError(PASSWORD_ERROR); return; }
-    if ([...displayName.trim()].length > 100) { setError("顯示名稱最多 100 個字元"); return; }
+    if (!displayNameOk(displayName)) { setError(DISPLAY_NAME_ERROR); return; }
     if (password !== confirmation) { setError("兩次輸入的密碼不一致"); return; }
     locked.current = true;
     setBusy(true);
@@ -64,9 +65,9 @@ export function RegisterForm() {
       {policy.mode === "closed" ? <div className="registration-notice"><h2>目前未開放註冊</h2><p>請聯絡管理員建立帳號，或等候開放後再申請。</p></div> : <>
         <p className="registration-description">{policy.mode === "approval" ? "送出後由管理員審核，核准後即可登入。" : "建立帳號後，即可進入工作區。"}</p>
         {policy.password_enabled && <>
-          <label className="label" htmlFor="register-username">帳號</label><input id="register-username" className="input" autoComplete="username" maxLength={64} value={username} onChange={e => setUsername(e.target.value)} required />
-          <p className="hint">3 到 64 個英數字或 . _ -</p>
-          <label className="label mt-3" htmlFor="register-display-name">顯示名稱（選填）</label><input id="register-display-name" className="input" autoComplete="nickname" maxLength={100} value={displayName} onChange={e => setDisplayName(e.target.value)} />
+          <label className="label" htmlFor="register-username">帳號</label><input id="register-username" className="input" autoComplete="username" maxLength={USERNAME.max} value={username} onChange={e => setUsername(e.target.value)} required />
+          <p className="hint">{USERNAME_HINT}</p>
+          <label className="label mt-3" htmlFor="register-display-name">顯示名稱（選填）</label><input id="register-display-name" className="input" autoComplete="nickname" maxLength={DISPLAY_NAME_MAX} value={displayName} onChange={e => setDisplayName(e.target.value)} />
           <label className="label mt-3" htmlFor="register-password">密碼</label><input id="register-password" className="input" type="password" autoComplete="new-password" value={password} onChange={e => setPassword(e.target.value)} required /><p className="hint">{PASSWORD_HINT}</p>
           <label className="label mt-3" htmlFor="register-confirmation">確認密碼</label><input id="register-confirmation" className="input" type="password" autoComplete="new-password" value={confirmation} onChange={e => setConfirmation(e.target.value)} required />
           <button className="btn btn-primary mt-5 w-full" disabled={busy || !username.trim() || !password || !confirmation}>{busy && <Spinner />}建立帳號</button>

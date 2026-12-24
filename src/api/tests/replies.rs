@@ -494,3 +494,53 @@ async fn lost_reply_claim_retries_only_before_the_transmission_boundary() {
         server.abort();
     }
 }
+#[tokio::test]
+async fn triage_between_review_and_delivery_keeps_the_approved_reply() {
+    let (smtp, messages, server) = smtp_fixture(false).await;
+    let app = TestApp::with_smtp(0, Default::default(), Some(smtp)).await;
+    let admin = app.admin().await;
+    let site = app
+        .site(&admin, json!({"name":"Triage","notify_email":false}))
+        .await;
+    app.submit(
+        site["key"].as_str().unwrap(),
+        json!({"name":"Visitor","email":"visitor@example.test","message":"Hello"}),
+    )
+    .await;
+    let id: i64 = sqlx::query_scalar("SELECT MAX(id) FROM feedback")
+        .fetch_one(&app.state.db)
+        .await
+        .unwrap();
+    let draft=app.ok(&admin,Method::POST,&format!("/api/feedback/{id}/ai/draft"),json!({"recipient":"visitor@example.test","subject":"Reviewed subject","body":"Reviewed reply body","knowledge_ids":[]})).await;
+
+    // A colleague works the message while the draft waits for approval…
+    app.ok(
+        &admin,
+        Method::PATCH,
+        &format!("/api/feedback/{id}"),
+        json!({"status":"in_progress"}),
+    )
+    .await;
+    let approval = json!({"expected_revision":1,"content_hash":draft["content_hash"],"idempotency_key":"human-send-triage-0001"});
+    app.ok(
+        &admin,
+        Method::POST,
+        &format!("/api/feedback/{id}/ai/send"),
+        approval,
+    )
+    .await;
+    // …and again after approval, before the worker picks the reply up.
+    app.ok(
+        &admin,
+        Method::POST,
+        &format!("/api/feedback/{id}/notes"),
+        json!({"body":"Called the customer"}),
+    )
+    .await;
+
+    while feedback_inbox::jobs::run_once(&app.state).await.unwrap() {}
+    let state = app.get(&admin, &format!("/api/feedback/{id}/ai")).await;
+    assert_eq!(state["outbound"][0]["state"], "sent", "{state}");
+    assert_eq!(messages.lock().unwrap().len(), 1);
+    server.abort();
+}

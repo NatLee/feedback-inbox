@@ -396,7 +396,7 @@ async fn provider_signup_rechecks_policy_and_keeps_pending_separate_from_login()
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(
-        axum::serve(listener, mock_provider::MockProvider::router(&origin)).into_future(),
+        axum::serve(listener, mock_provider::MockProvider::new(&origin).router()).into_future(),
     );
     let (db, host) = dbhost().await;
     let config = AccessConfig::for_origin("http://127.0.0.1:9999")
@@ -451,6 +451,18 @@ async fn provider_signup_rechecks_policy_and_keeps_pending_separate_from_login()
             .unwrap();
     assert_eq!(status, "pending");
     assert!(!enabled);
+    let (_, applications, _) = req(
+        &app,
+        "GET",
+        "/api/auth/registrations",
+        "session=owner",
+        Value::Null,
+    )
+    .await;
+    assert_eq!(
+        applications["items"][0]["display_name"], "Fixture Person",
+        "the reviewer sees who applied, on one clean line"
+    );
     let (url, cookie) = start(&app, "google", false).await;
     let r = callback(&app, &url, &cookie).await;
     assert_eq!(
@@ -494,6 +506,11 @@ async fn provider_signup_rechecks_policy_and_keeps_pending_separate_from_login()
         .await
         .unwrap();
     assert_eq!(count, 3, "Subjects never merge accounts by email");
+    let display: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id=3")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(display, "fixture", "GitHub login");
     server.abort();
 }
 

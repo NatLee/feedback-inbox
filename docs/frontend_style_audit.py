@@ -37,14 +37,28 @@ def audit_sources():
                     pixels = float(value) * (16 if unit == 'rem' else 1)
                     if unit == '%' or pixels % 4:
                         failures.append((str(path.relative_to(root)), source[:match.start()].count('\n') + 1, match[0]))
+            for value, unit in re.findall(r'font-size:\s*([\d.]+)(px|rem)', source):
+                if float(value) * (16 if unit == 'rem' else 1) < 13:
+                    failures.append((str(path.relative_to(root)), f'font-size: {value}{unit} is below 13px'))
             for match in re.finditer(r'font-weight:\s*(\d+)', source):
                 if match[1] not in {'400', '600'}:
                     failures.append((str(path.relative_to(root)), match[0]))
         forbidden = r'(?<![\w-])(?:p[xytrblse]?|m[xytrblse]?|gap(?:-[xy])?|space-[xy])-(?:\d+\.\d+|px)|font-(?:medium|bold|extrabold|black|light|thin)|backdrop-blur|shadow-(?:sm|md|lg|xl|2xl|soft)'
         for match in re.finditer(forbidden, source):
             failures.append((str(path.relative_to(root)), match[0]))
+        for match in re.finditer(r'text-\[([\d.]+)(px|rem)\]', source):
+            if float(match[1]) * (16 if match[2] == 'rem' else 1) < 13:
+                failures.append((str(path.relative_to(root)), f'{match[0]} is below 13px'))
+        # Icons: 16, 20 or 24px. Tailwind's size-N is N * 4px; plain boxes may use other sizes.
+        icons = set()
+        for names in re.findall(r'import\s*\{([^}]*)\}\s*from\s*["\']lucide-react["\']', source):
+            icons |= {name.split(' as ')[-1].strip() for name in names.split(',')}
+        for name, attributes in re.findall(r'<([A-Z]\w*)\b([^>]*)', source):
+            size = re.search(r'\bsize-([\d.]+)|\bsize=\{(\d+)\}', attributes)
+            if name in icons and size and float(size[1] or 0) * 4 + float(size[2] or 0) not in {16, 20, 24}:
+                failures.append((str(path.relative_to(root)), f'<{name}> icon {size[0]}'))
     assert not failures, failures
-    print(f'PASS: {count} frontend source files; fixed spacing uses 4px multiples, explicit weights 400/600, no forbidden surface shadow/blur utilities.')
+    print(f'PASS: {count} frontend source files; fixed spacing uses 4px multiples, weights 400/600, text at least 13px, icons 16/20/24, no forbidden surface shadow/blur utilities.')
 
 if __name__ == '__main__':
     audit_sources()

@@ -428,7 +428,7 @@ async fn upgrading_existing_accounts_preserves_identity_and_activation() {
         .run(&db)
         .await
         .unwrap();
-    let hash = auth::hash_password("test-password-123".into())
+    let hash = access_kit::hash_password("test-password-123".into())
         .await
         .unwrap();
     sqlx::query("INSERT INTO users(id,username,display_name,password_hash,role,created_at)VALUES(42,'legacy','Legacy',?,'admin','2026-01-01T00:00:00Z')").bind(hash).execute(&db).await.unwrap();

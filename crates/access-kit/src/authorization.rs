@@ -106,7 +106,7 @@ pub(crate) async fn start(
         .split_whitespace()
         .map(str::to_owned)
         .collect::<Vec<_>>();
-    kit.validate_scopes(&scopes)?;
+    let scopes = kit.validate_scopes(scopes)?;
     if b.response_type != "code"
         || b.state.is_empty()
         || b.state.len() > 1024
@@ -146,7 +146,7 @@ pub(crate) async fn start(
     }
     let browser = browser(h).unwrap_or_else(random);
     let bh = hash(&browser);
-    kit.rate(format!("authorize:{}", session.principal.user_id), 10)?;
+    kit.rate("authorize", &session.principal.user_id.to_string(), 10)?;
     let count:i64=sqlx::query_scalar("SELECT COUNT(*) FROM access_consents WHERE expires_at>? AND used_at IS NULL AND browser_hash=?").bind(now()).bind(&bh).fetch_one(&kit.0.db).await?;
     if count >= 8 {
         return Err(AccessError::bad("flow_limit", "Too many pending requests"));
@@ -175,7 +175,7 @@ async fn pending(
     h: &HeaderMap,
 ) -> Result<sqlx::sqlite::SqliteRow, AccessError> {
     let b = browser(h).ok_or_else(AccessError::denied)?;
-    let r=sqlx::query("SELECT c.*,a.client_name FROM access_consents c JOIN access_clients a ON a.client_id=c.client_id WHERE c.id=? AND c.expires_at>? AND c.used_at IS NULL AND c.user_id=?").bind(id).bind(now()).bind(s.principal.user_id).fetch_optional(&kit.0.db).await?.ok_or_else(AccessError::denied)?;
+    let r=sqlx::query("SELECT c.*,a.client_name,a.public_registration FROM access_consents c JOIN access_clients a ON a.client_id=c.client_id WHERE c.id=? AND c.expires_at>? AND c.used_at IS NULL AND c.user_id=?").bind(id).bind(now()).bind(s.principal.user_id).fetch_optional(&kit.0.db).await?.ok_or_else(AccessError::denied)?;
     if !equal(&r.get::<String, _>("session_binding"), &session_binding(s))
         || !equal(&r.get::<String, _>("browser_hash"), &hash(&b))
     {
@@ -190,8 +190,21 @@ pub(crate) async fn details(
 ) -> Result<Value, AccessError> {
     let s = credentials::cookie(kit, h, false).await?;
     let r = pending(kit, id, &s, h).await?;
+    let scopes: Vec<String> = serde_json::from_str(&r.get::<String, _>("scopes"))
+        .map_err(|_| AccessError::unavailable())?;
+    let mutating = scopes
+        .iter()
+        .filter(|scope| kit.0.config.mutating_scopes.contains(*scope))
+        .collect::<Vec<_>>();
+    let redirect =
+        Url::parse(&r.get::<String, _>("redirect_uri")).map_err(|_| AccessError::unavailable())?;
+    // Where the code will go, with an explicit port: the client chose its own name.
+    let mut redirect_host = redirect.host_str().unwrap_or_default().to_owned();
+    if let Some(port) = redirect.port() {
+        redirect_host.push_str(&format!(":{port}"));
+    }
     Ok(
-        json!({"request_id":id,"client_name":r.get::<String,_>("client_name"),"scopes":credentials::decode(r.get("scopes"))?,"resource":r.get::<String,_>("resource"),"expires_at":time(r.get("expires_at")),"user":{"id":s.principal.user_id,"username":s.principal.username,"display_name":s.principal.display_name}}),
+        json!({"request_id":id,"client_name":r.get::<String,_>("client_name"),"redirect_host":redirect_host,"self_registered":r.get::<bool,_>("public_registration"),"mutating_scopes":mutating,"scopes":scopes,"resource":r.get::<String,_>("resource"),"expires_at":time(r.get("expires_at")),"user":{"id":s.principal.user_id,"username":s.principal.username,"display_name":s.principal.display_name}}),
     )
 }
 pub(crate) async fn consent(

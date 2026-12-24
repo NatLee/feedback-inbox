@@ -235,7 +235,7 @@ pub async fn initialize(state: &AppState) -> anyhow::Result<()> {
         .public_url
         .as_deref()
         .unwrap_or("http://127.0.0.1:8787");
-    let config = AccessConfig::from_env(default_origin)?;
+    let config = AccessConfig::from_env(default_origin)?.with_client_resolver(state.config.clients);
     let host = Arc::new(HostAdapter {
         state: Arc::downgrade(state),
         secure: config.secure_cookies(),

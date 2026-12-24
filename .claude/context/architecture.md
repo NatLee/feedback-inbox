@@ -28,6 +28,8 @@ Message status values: `new`, `in_progress`, `done`, `spam`. Roles: `admin`, `me
 
 - First visit on an empty database creates the administrator; the insert is atomic so concurrent setup requests yield exactly one account.
 - Passwords: 8–200 characters everywhere, counted as characters (setup, settings, admin-created accounts and self-registration); hashed with Argon2. Sessions: HttpOnly, SameSite=Lax cookie; only a hash of the token is stored. `Secure` follows the public URL scheme unless `FI_COOKIE_SECURE` forces it.
+- Password checks (sign-in, and the current password when changing it) go through access-kit's `LoginGuard`: 5 failures per client address and account and 30 per client address, each per five minutes, counted before hashing. There is deliberately no account-only limit, which would let anyone lock an account out.
+- The visitor address comes from `Config::clients` (`access_kit::ClientResolver`, `ACCESS_TRUSTED_PROXIES`) everywhere: the login guard, access-kit's limits, the form rate limit (IPv6 by /64) and `feedback.ip`.
 - Members only see sites they are a member of; administrators see everything and manage users, sites, providers and registration policy.
 - Registration is closed by default; pending or rejected accounts cannot use the workspace, API or MCP.
 
@@ -39,12 +41,12 @@ One worker task (`jobs.rs`, started from `main.rs`) claims rows from `workflow_j
 
 - SMTP for notification mail and customer replies.
 - Per-site webhooks; Slack and Discord URLs get their native payloads, others receive the full JSON.
-- AI providers through ai-kit; provider keys are stored encrypted with `FI_AI_SECRET_KEY`.
+- AI providers through ai-kit; provider keys are stored encrypted with `FI_AI_SECRET_KEY`. Claude calls use `effort: low` (not sent to Haiku 4.5 and Sonnet 4.5, which reject it); thinking counts against the output limit (default 4,000 tokens per call).
 - GitHub / Google as sign-in providers through access-kit.
 
 ## Configuration (names only)
 
-`FI_BIND`, `FI_DATA_DIR`, `FI_DATABASE_PATH`, `FI_STATIC_DIR`, `FI_PORT` (Compose only), `FI_PUBLIC_URL`, `ACCESS_PUBLIC_URL`, `FI_COOKIE_SECURE`, `FI_TRUST_PROXY`, `FI_RATE_LIMIT`, `FI_SMTP_HOST`, `FI_SMTP_PORT`, `FI_SMTP_USERNAME`, `FI_SMTP_PASSWORD`, `FI_SMTP_FROM`, `FI_SMTP_TLS`, `FI_AI_SECRET_KEY`, `FI_AI_NEW_SECRET_KEY` (key rotation only), `FI_AI_ALLOWED_OLLAMA_ORIGINS`, `FI_AI_CONCURRENCY`, `FI_AI_AUTO_SEND_ENABLED`, `FI_DEMO_PASSWORD`, `ACCESS_DYNAMIC_CLIENT_REGISTRATION`, `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET`, `ACCESS_GOOGLE_CLIENT_ID`, `ACCESS_GOOGLE_CLIENT_SECRET`. Meanings and defaults are in the README configuration table; keep that table and `.env.example` in step with `src/api/src/config.rs`.
+`FI_BIND`, `FI_DATA_DIR`, `FI_DATABASE_PATH`, `FI_STATIC_DIR`, `FI_PORT` (Compose only), `FI_PUBLIC_URL`, `ACCESS_PUBLIC_URL`, `FI_COOKIE_SECURE`, `ACCESS_TRUSTED_PROXIES`, `FI_RATE_LIMIT`, `FI_SMTP_HOST`, `FI_SMTP_PORT`, `FI_SMTP_USERNAME`, `FI_SMTP_PASSWORD`, `FI_SMTP_FROM`, `FI_SMTP_TLS`, `FI_AI_SECRET_KEY`, `FI_AI_NEW_SECRET_KEY` (key rotation only), `FI_AI_ALLOWED_OLLAMA_ORIGINS`, `FI_AI_CONCURRENCY`, `FI_AI_AUTO_SEND_ENABLED`, `FI_DEMO_PASSWORD`, `ACCESS_DYNAMIC_CLIENT_REGISTRATION`, `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET`, `ACCESS_GOOGLE_CLIENT_ID`, `ACCESS_GOOGLE_CLIENT_SECRET`. Meanings and defaults are in the README configuration table; keep that table and `.env.example` in step with `src/api/src/config.rs`.
 
 CLI subcommands: `demo` (seed an empty database with synthetic data), `reset-password <username>`, `rotate-ai-encryption-key`.
 

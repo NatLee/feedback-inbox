@@ -1,0 +1,19 @@
+[workspace]
+members = ["src/api", "crates/access-kit", "crates/ai-kit"]
+resolver = "2"
+
+# 密碼雜湊在未最佳化的 build 很慢；讓測試跑快一點。
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+# Debug info is most of what target/ weighs; this machine's disk is tight.
+[profile.dev]
+debug = 0
+[profile.test]
+debug = 0
+
+[profile.release]
+lto = "thin"
+strip = true

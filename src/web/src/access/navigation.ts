@@ -24,8 +24,7 @@ export function providerErrorMessage(search: string): string | null {
   return code && Object.hasOwn(providerErrors, code) ? providerErrors[code] : null;
 }
 
-/** access-kit 的預設停用原因是英文；介面一律顯示中文。 */
-export function disabledReasonText(reason: string | null | undefined): string {
-  if (!reason || reason === "Provider credentials are not configured") return "尚未設定這個登入供應商";
-  return reason;
+/** 伺服器只給固定代碼，說明由介面提供。 */
+export function disabledText(code: string | null): string {
+  return code === "provider_not_configured" ? "尚未設定這個登入供應商" : "這個登入方式目前無法使用";
 }

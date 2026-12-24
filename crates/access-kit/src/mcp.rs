@@ -44,9 +44,9 @@ impl DomainServer {
         );
         tool.annotations = Some(
             ToolAnnotations::new()
-                .read_only(true)
-                .destructive(false)
-                .idempotent(true),
+                .read_only(op.read_only)
+                .destructive(!op.read_only)
+                .idempotent(op.read_only),
         );
         Some(tool)
     }
@@ -132,7 +132,8 @@ async fn guard(State(kit): State<AccessKit>, mut req: Request, next: Next) -> Re
     if !credentials::same_origin(&kit, req.headers()) {
         return AccessError::denied().into_response();
     }
-    match credentials::authenticate(&kit, req.headers(), Transport::Mcp).await {
+    let client = kit.client(req.headers(), req.extensions());
+    match credentials::authenticate(&kit, req.headers(), client, Transport::Mcp).await {
         Ok(mut auth) => {
             let mut ticket = None;
             if req.method() == axum::http::Method::POST {
@@ -223,30 +224,6 @@ async fn guard(State(kit): State<AccessKit>, mut req: Request, next: Next) -> Re
                 response
             }
         }
-        Err(error) => {
-            if audit::security(
-                &kit.0.db,
-                Transport::Mcp,
-                "unknown",
-                error.status().as_u16(),
-                None,
-            )
-            .await
-            .is_err()
-            {
-                return AccessError::unavailable().into_response();
-            }
-            let mut response = error.into_response();
-            let challenge = format!(
-                "Bearer resource_metadata=\"{}\"",
-                kit.0
-                    .config
-                    .url("/.well-known/oauth-protected-resource/mcp")
-            );
-            if let Ok(v) = HeaderValue::from_str(&challenge) {
-                response.headers_mut().insert("www-authenticate", v);
-            }
-            response
-        }
+        Err(error) => credentials::refuse(&kit, client, Transport::Mcp, error).await,
     }
 }

@@ -26,25 +26,25 @@ The look is a "correspondence desk" in vermilion and cream paper: a fixed sideba
 
 ### Overview: which letter to open first
 
-The overview opens on the number of messages still waiting, and its primary button, 「從最舊的來信開始」 (start with the oldest message), takes you straight to the one that has waited longest. On the right, open messages are sorted into three envelopes: 7 days or more, 1–7 days, and under 24 hours. Waiting time is counted from arrival; it is not a response-time or SLA metric. Below are a 30-day arrival calendar split by the browser's time zone, the workload per site, and the latest messages. Clicking any number, date or site opens the inbox with the same filter applied.
+The overview opens on the number of messages still waiting, and its primary button, 「從最舊的來信開始」 (start with the oldest message), takes you straight to the one that has waited longest. On the right, open messages are sorted into three envelopes: 7 days or more, 1–7 days, and under 24 hours. Waiting time is counted from arrival; it is not a response-time or SLA metric. Below are the latest messages beside the workload per site, then a 30-day arrival calendar split by the browser's time zone. Clicking any number, date or site opens the inbox with the same filter applied.
 
-![Overview: open count, three waiting envelopes, 30-day calendar and site workload](docs/images/screenshot-overview-light.png)
+![Overview: open count, three waiting envelopes, latest messages, site workload and 30-day calendar](docs/images/screenshot-overview-light.png)
 
 ### Inbox: filter, bulk-edit, export
 
-Status tabs, site, date range and message age combine freely. Search, bulk status changes and CSV export all use the same filters and sort order.
+Search, site and message age are always at hand; date range, priority, category, reply state and test messages sit under 「更多篩選」 (More filters). They combine freely, stay in the URL, and are still there when you come back from a message. Bulk status changes and CSV export use the same filters and sort order.
 
 ![Inbox: status tabs, filters and CSV export](docs/images/screenshot-inbox-light.png)
 
 ### Message: original text, contact details, handling history
 
-The original text sits on a sheet of letter paper stamped with its arrival date and number. Alongside it are the contact details, the status, notes that only colleagues can see, notification results, and a record of who changed what and when.
+The original text sits on a sheet of letter paper headed with the sender, arrival date and number, with one control for its status. Right below are the notes only colleagues can see and a record of who changed what and when, then the source and notification results. When AI or outgoing email is set up, the summary and the reply sit beside the letter, so you can read one while writing the other.
 
 ![Message text, status and team notes](docs/images/screenshot-detail-light.png)
 
 ### Sites and forms
 
-Each site has its own form, origin restrictions, owners and notification settings. The form editor puts fields on the left and a live preview on the right; publishing creates a new version, and every message keeps the field version it was submitted with. The 「發布與嵌入」 (Publish and embed) tab offers a ready-made link plus iframe, HTML, JavaScript and backend examples.
+Each site has its own form, origin restrictions, owners and notification settings. The form editor lists the fields on the left, opens one at a time, and keeps a live preview on the right. A bar at the top says whether visitors already see what you see; publishing creates a new version, every message keeps the field version it was submitted with, and a published field you removed can be put back. The 「發布與來源」 (Publish and origins) tab has a ready-made link, iframe, HTML, JavaScript and backend examples, and the origins that may use them. Unsaved edits survive switching tabs, and leaving the page asks first.
 
 ![Form editor with live preview (synthetic settings)](docs/images/forms-ai-builder.png)
 
@@ -152,12 +152,12 @@ flowchart LR
   API --> SQLite[(SQLite volume)]
 ```
 
-The URL in your browser must match `ACCESS_PUBLIC_URL` exactly; the default is `http://127.0.0.1:8787`. For a production HTTPS domain, the existing URL variables, proxy routes and upgrade steps, see the [nginx deployment notes](docs/nginx-deployment.md).
+The URL in your browser must match `ACCESS_PUBLIC_URL` exactly; the default is `http://127.0.0.1:8787`. For a production HTTPS domain, the URL variables, proxy routes and upgrades, see the [nginx deployment notes](docs/nginx-deployment.md).
 
 Open <http://127.0.0.1:8787>. The first visit asks you to create the administrator account. Then:
 
-1. Go to 「網站」 (Sites) and add a site, then adjust the fields under 「表單」 (Form) and publish. You can share the hosted link right away; to submit from another website, first add its exact origin under 「通知與負責人」 (Notifications and owners).
-2. Under 「發布與嵌入」 (Publish and embed), copy the code generated for the current fields and version. Here is a compatible HTML example that uses only the basic fields:
+1. Go to 「網站」 (Sites) and add a site, then adjust the fields under 「表單」 (Form) and publish. You can share the hosted link right away; to submit from another website, first add its exact origin under 「發布與來源」 (Publish and origins).
+2. On the same tab, copy the code generated for the current fields and version. Here is a compatible HTML example that uses only the basic fields:
 
    ```html
    <form action="http://127.0.0.1:8787/f/your-form-code" method="post">
@@ -208,7 +208,7 @@ Everything sent shows up at <http://localhost:8025> and never reaches a real mai
 Put a reverse proxy with HTTPS in front (Caddy, nginx, …), then set:
 
 - `FI_PUBLIC_URL`: the URL the outside world sees. Form URLs and links in notification email are built from it, and the session cookie gets `Secure` when it is https.
-- `FI_TRUST_PROXY=true`: so visitor IPs are correct (the rate limit is per IP).
+- `ACCESS_TRUSTED_PROXIES=2` when that proxy sits in front of the bundled nginx: the form and sign-in limits are per visitor IP, and that IP is stored with each message. Otherwise every visitor looks like the proxy and shares one limit.
 - Each site's 「允許的來源」 (Allowed origins): enter your own site's URL so other sites cannot post to your form URL.
 
 ## Configuration
@@ -224,15 +224,15 @@ Everything is an environment variable, and all of them are optional. With docker
 | `ACCESS_GITHUB_CLIENT_ID`, `ACCESS_GITHUB_CLIENT_SECRET` | | GitHub sign-in / linking; shown as unavailable when unset |
 | `ACCESS_GOOGLE_CLIENT_ID`, `ACCESS_GOOGLE_CLIENT_SECRET` | | Google sign-in / linking; shown as unavailable when unset |
 | `FI_COOKIE_SECURE` | Follows `FI_PUBLIC_URL` | `true` / `false` to force the cookie's `Secure` flag on or off |
-| `FI_TRUST_PROXY` | `false` | Set `true` behind a reverse proxy so visitor IPs come from `X-Forwarded-For` |
-| `FI_RATE_LIMIT` | `10` | Form submissions allowed per IP per minute; `0` disables the limit |
+| `ACCESS_TRUSTED_PROXIES` | `0`; docker compose `1` | How many trusted reverse proxies stand in front of the server. The visitor IP is the one they report in `X-Forwarded-For`; anything a visitor adds is ignored |
+| `FI_RATE_LIMIT` | `10` | Form submissions allowed per visitor IP (IPv6: per /64) per minute; `0` disables the limit |
 | `FI_SMTP_HOST` | | SMTP server. No notification email is sent when unset |
 | `FI_SMTP_PORT` | Follows `FI_SMTP_TLS` | 587 for `starttls`, 465 for `tls`, 25 for `none` |
 | `FI_SMTP_USERNAME`, `FI_SMTP_PASSWORD` | | SMTP credentials |
 | `FI_SMTP_FROM` | | Sender, e.g. `Feedback Inbox <inbox@example.com>`. Required when `FI_SMTP_HOST` is set |
 | `FI_SMTP_TLS` | `starttls` | `starttls`, `tls` or `none` |
 | `FI_AI_SECRET_KEY` | | Required for AI and member signatures: generate with `openssl rand -base64 32` and back it up separately from SQLite |
-| `FI_AI_ALLOWED_OLLAMA_ORIGINS` | | Ollama origins the server may connect to, comma-separated, e.g. `http://127.0.0.1:11434` |
+| `FI_AI_ALLOWED_OLLAMA_ORIGINS` | `http://127.0.0.1:11434` | Ollama origins the server may connect to, comma-separated. With docker compose, use `http://host.docker.internal:11434` for Ollama on the host |
 | `FI_AI_CONCURRENCY` | `2` | Concurrent AI jobs, 1–8 |
 | `FI_AI_AUTO_SEND_ENABLED` | `false` | Deployment-wide switch for automatic replies; site settings and approved rules are still required |
 | `FI_DEMO_PASSWORD` | Random | Password used by `feedback-inbox demo` for the sample accounts |
@@ -249,16 +249,16 @@ You need Rust (stable), Node 24 and pnpm. Development always uses `http://127.0.
 
 ```bash
 # Backend: http://127.0.0.1:8787
-cd src/api && ACCESS_PUBLIC_URL=http://127.0.0.1:5173 cargo run
+ACCESS_PUBLIC_URL=http://127.0.0.1:5173 cargo run
 
 # Frontend: http://127.0.0.1:5173, with /api and /f proxied to the backend
 cd src/web && pnpm install && pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 ```bash
-cd src/api && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked
 cd src/web && pnpm test && pnpm build                # build runs the tsc type check first; there is no separate lint command
-python docs/frontend_style_audit.py                  # frontend style rules: spacing, font weights, icon sizes
+python docs/frontend_style_audit.py                  # frontend style rules: spacing, font weights, text and icon sizes
 bash docs/smoke-test.sh http://127.0.0.1:8787   # one pass against an empty instance
 ```
 
@@ -268,7 +268,7 @@ API and webhook formats are in [docs/api.md](docs/api.md).
 
 ### First sign-in and creating the administrator
 
-On a blank install, the home page, the sign-in page and every page that needs a session redirect to `/first-login`. Enter a username of 3–32 letters, digits or `. _ -`, an optional display name, and a password of 8–200 characters with confirmation, then press 「建立管理員」 (Create administrator) to enter the workspace as the new administrator. If the passwords do not match, no request is sent.
+On a blank install, the home page, the sign-in page and every page that needs a session redirect to `/first-login`. Enter a username of 3–64 letters, digits or `. _ -`, an optional display name of up to 100 characters, and a password of 8–200 characters with confirmation, then press 「建立管理員」 (Create administrator) to enter the workspace as the new administrator. If the passwords do not match, no request is sent.
 
 This page exists only to create the first administrator. An install that already has accounts shows `/login` instead; other members are added by an administrator or apply on their own, depending on the registration setting. If another administrator finishes setup first, a stale page switches to sign-in automatically. A legitimate same-site OAuth authorization flow resumes once the account is created.
 

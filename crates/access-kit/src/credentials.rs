@@ -1,12 +1,19 @@
 use crate::{
     crypto::{hash, now, random, time},
     types::AuthContext,
-    AccessError, AccessKit, CookieSession, Role, Transport,
+    AccessError, AccessKit, ClientAddr, CookieSession, Role, Transport,
 };
-use axum::http::{HeaderMap, StatusCode};
+use axum::{
+    http::{HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sqlx::Row;
+use std::time::Instant;
+
+/// Failed or anonymous bearer requests one client may make per minute.
+const REFUSALS_PER_MINUTE: u32 = 60;
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Create {
@@ -23,14 +30,13 @@ fn default_days() -> i64 {
 fn both() -> Vec<Transport> {
     vec![Transport::Api, Transport::Mcp]
 }
+/// The only authority here is the session cookie. An `Authorization` header is ignored:
+/// it can neither grant nor widen access, and a proxy may add one for its own login.
 pub(crate) async fn cookie(
     kit: &AccessKit,
     h: &HeaderMap,
     write: bool,
 ) -> Result<CookieSession, AccessError> {
-    if h.contains_key("authorization") {
-        return Err(AccessError::unauthorized());
-    }
     if write && !same_origin(kit, h) {
         return Err(AccessError::denied());
     }
@@ -50,11 +56,12 @@ pub(crate) async fn cookie(
         return Err(AccessError::unauthorized());
     }
     kit.rate(
-        format!(
-            "management-{}:{}",
-            if write { "write" } else { "read" },
-            session.principal.user_id
-        ),
+        if write {
+            "management-write"
+        } else {
+            "management-read"
+        },
+        &session.principal.user_id.to_string(),
         if write { 60 } else { 240 },
     )?;
     Ok(session)
@@ -70,7 +77,7 @@ pub(crate) fn same_origin(kit: &AccessKit, h: &HeaderMap) -> bool {
         .unwrap_or(true)
 }
 pub(crate) async fn create(kit: &AccessKit, user: i64, body: Create) -> Result<Value, AccessError> {
-    kit.validate_scopes(&body.scopes)?;
+    let scopes = kit.validate_scopes(body.scopes)?;
     if body.name.trim().is_empty()
         || body.name.chars().count() > 80
         || !(1..=90).contains(&body.expires_in_days)
@@ -91,9 +98,10 @@ pub(crate) async fn create(kit: &AccessKit, user: i64, body: Create) -> Result<V
     }
     let id = random();
     let token = format!("ak_{}", random());
-    let prefix = format!("ak_{}", &id[..8]);
+    // Real first characters, so a leaked key can be matched to its row; 35 stay secret.
+    let prefix = token.chars().take(11).collect::<String>();
     let created = now();
-    let scopes = serde_json::to_string(&body.scopes).map_err(|_| AccessError::unavailable())?;
+    let scopes = serde_json::to_string(&scopes).map_err(|_| AccessError::unavailable())?;
     let audiences =
         serde_json::to_string(&body.audiences).map_err(|_| AccessError::unavailable())?;
     sqlx::query("INSERT INTO access_credentials(id,user_id,name,prefix,token_hash,scopes,audiences,created_at,expires_at)VALUES(?,?,?,?,?,?,?,?,?)").bind(&id).bind(user).bind(body.name.trim()).bind(prefix).bind(hash(&token)).bind(scopes).bind(audiences).bind(created).bind(created+body.expires_in_days*86400).execute(&kit.0.db).await?;
@@ -117,8 +125,14 @@ pub(crate) fn optional_time(value: Option<i64>) -> Option<String> {
 pub(crate) async fn authenticate(
     kit: &AccessKit,
     h: &HeaderMap,
+    client: ClientAddr,
     transport: Transport,
 ) -> Result<AuthContext, AccessError> {
+    // Both checks come before any database work.
+    let refused = ("bearer-refused", &*client.rate_key(), REFUSALS_PER_MINUTE);
+    if kit.0.limits.exhausted(Instant::now(), refused) {
+        return Err(AccessError::rate_limited());
+    }
     let token = h
         .get("authorization")
         .and_then(|v| v.to_str().ok())
@@ -126,6 +140,14 @@ pub(crate) async fn authenticate(
         .filter(|v| !v.is_empty() && v.len() < 256)
         .ok_or_else(AccessError::unauthorized)?;
     let token_hash = hash(token);
+    // Only tokens that were accepted before have this bucket.
+    if kit
+        .0
+        .limits
+        .exhausted(Instant::now(), ("bearer", &token_hash, 120))
+    {
+        return Err(AccessError::rate_limited());
+    }
     let at = now();
     let auth = if token.starts_with("ak_") {
         let r=sqlx::query("SELECT id,user_id,scopes,audiences FROM access_credentials WHERE token_hash=? AND expires_at>? AND revoked_at IS NULL").bind(&token_hash).bind(at).fetch_optional(&kit.0.db).await?.ok_or_else(AccessError::unauthorized)?;
@@ -186,9 +208,39 @@ pub(crate) async fn authenticate(
             audit_ticket: None,
         }
     };
-    kit.rate(format!("bearer-user:{}", auth.principal.user_id), 120)?;
-    kit.rate(format!("bearer:{}", hash(token)), 120)?;
+    kit.rate("bearer-user", &auth.principal.user_id.to_string(), 120)?;
+    kit.rate("bearer", &token_hash, 120)?;
     Ok(auth)
+}
+/// The response to a request `authenticate` refused.
+pub(crate) async fn refuse(
+    kit: &AccessKit,
+    client: ClientAddr,
+    transport: Transport,
+    error: AccessError,
+) -> Response {
+    let client = client.rate_key();
+    let status = error.status();
+    if status == StatusCode::UNAUTHORIZED {
+        let _ = kit.rate("bearer-refused", &client, REFUSALS_PER_MINUTE);
+    }
+    if let Err(unavailable) = crate::audit::refused(kit, &client, transport, status.as_u16()).await
+    {
+        return unavailable.into_response();
+    }
+    let mut response = error.into_response();
+    if status == StatusCode::UNAUTHORIZED {
+        let metadata = kit.0.config.url(match transport {
+            Transport::Api => "/.well-known/oauth-protected-resource/api/v1",
+            Transport::Mcp => "/.well-known/oauth-protected-resource/mcp",
+        });
+        if let Ok(challenge) =
+            HeaderValue::from_str(&format!("Bearer resource_metadata=\"{metadata}\""))
+        {
+            response.headers_mut().insert("www-authenticate", challenge);
+        }
+    }
+    response
 }
 pub(crate) async fn revoke(
     kit: &AccessKit,
@@ -200,14 +252,10 @@ pub(crate) async fn revoke(
             .bind(id)
             .fetch_optional(&kit.0.db)
             .await?;
-    if owner != Some(user.user_id) && user.role != Role::Admin {
-        return Err(AccessError::new(
-            StatusCode::NOT_FOUND,
-            "not_found",
-            "Credential not found",
-        ));
+    if owner.is_none() || (owner != Some(user.user_id) && user.role != Role::Admin) {
+        return Err(AccessError::not_found("Credential not found"));
     }
-    sqlx::query("UPDATE access_credentials SET revoked_at=? WHERE id=?")
+    sqlx::query("UPDATE access_credentials SET revoked_at=COALESCE(revoked_at,?) WHERE id=?")
         .bind(now())
         .bind(id)
         .execute(&kit.0.db)

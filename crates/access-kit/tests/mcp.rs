@@ -248,3 +248,68 @@ async fn same_name_different_schemas_are_isolated_between_real_sdk_servers() {
         server.abort();
     }
 }
+
+#[tokio::test]
+async fn opted_in_mutation_tools_have_honest_annotations_and_exactly_one_audit() {
+    use std::sync::atomic::Ordering;
+    let db = support::database().await;
+    let host = support::TestHost::new();
+    host.variant.store(5, Ordering::SeqCst);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let config = AccessConfig::for_origin(&origin)
+        .unwrap()
+        .with_mutating_scopes(&["reports:generate"])
+        .unwrap();
+    let kit = AccessKit::new(db, config, host.clone()).await.unwrap();
+    let server = tokio::spawn(axum::serve(listener, kit.router()).into_future());
+    let http = reqwest::Client::new();
+    let key: Value = http
+        .post(format!("{origin}/api/access/credentials"))
+        .header("cookie", "session=owner")
+        .json(&json!({"name":"generate","scopes":["reports:generate"],"audiences":["mcp"]}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let config = StreamableHttpClientTransportConfig::with_uri(format!("{origin}/mcp"))
+        .auth_header(key["token"].as_str().unwrap());
+    let client = ()
+        .serve_with_lifecycle(
+            StreamableHttpClientTransport::from_config(config),
+            ClientLifecycleMode::Discover {
+                preferred_versions: vec![ProtocolVersion::V_2026_07_28],
+            },
+        )
+        .await
+        .unwrap();
+    let tools = client.list_tools(None).await.unwrap().tools;
+    assert_eq!(tools.len(), 1);
+    let tool = serde_json::to_value(&tools[0]).unwrap();
+    assert_eq!(tool["annotations"]["readOnlyHint"], false);
+    assert_eq!(tool["annotations"]["idempotentHint"], false);
+    assert_eq!(tool["annotations"]["destructiveHint"], true);
+    let result = client
+        .call_tool(
+            CallToolRequestParams::new("generate_report")
+                .with_arguments(json!({}).as_object().unwrap().clone()),
+        )
+        .await
+        .unwrap();
+    assert_ne!(serde_json::to_value(result).unwrap()["isError"], true);
+    let usage: Value = http
+        .get(format!("{origin}/api/access/usage?transport=mcp"))
+        .header("cookie", "session=owner")
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(usage["totals"]["attempts"], 1);
+    assert_eq!(host.calls.load(Ordering::SeqCst), 1);
+    let _ = client.cancel().await;
+    server.abort();
+}

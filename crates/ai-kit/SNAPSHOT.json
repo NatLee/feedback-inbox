@@ -1,0 +1,15 @@
+{
+  "files": {
+    "Cargo.toml": "f9cae66db80bdedb6857b2fadceb44b85197112735c2e9aa35a2ba51a3e07552",
+    "README.md": "2ea5b1e909dc202fd2fd2ff0bbbac6643c42e67ec139d9f0b3d40fff54e66456",
+    "src/anthropic.rs": "77aeaa5c5ff6275a3516427310ecd9e158465f4241ddad2d9a2c2ba475dc6502",
+    "src/client.rs": "238d11fa2182f88c94575085372b2feb53a78e6a53fe72611e56686218909170",
+    "src/lib.rs": "08872707796726219d04f0952d599491f2162d0f807df1865e6630cd08553fcb",
+    "src/ollama.rs": "f42ff6b11ce10c1e5c104792a88974ca665b2b2d4a1fa6924893a69a9f5d4f4b",
+    "src/openai.rs": "e5229cf9026f22cc71b63cb793dac990b86bf5cc45919aeef3e0bc286e430953",
+    "src/types.rs": "7d3cdaac399f60573af48c1b27d0528841ff124273d493602fbf0a06a6172593",
+    "tests/providers.rs": "ef998b73eed5594b948162113dffbef380d7704650b80092863f8a6afeca164c"
+  },
+  "package": "ai-kit",
+  "source_sha256": "4b296147ec9373fe48ec1962af3d1af5d09fd4efb84f413473f57d6b5888511a"
+}

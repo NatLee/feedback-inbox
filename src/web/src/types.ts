@@ -1,3 +1,5 @@
+import type { FormSchema } from "./forms/types";
+
 export type Role = "admin" | "member";
 export type Status = "new" | "in_progress" | "done" | "spam";
 
@@ -94,11 +96,12 @@ export interface TestResult {
 }
 
 export interface FeedbackItem {
-  is_test?:boolean;
-  category?:string;
-  tags?:string[];
-  urgency?:string;
-  owner_id?:number|null;
+  is_test: boolean;
+  /** 採用 AI 分類建議之後才有；沒有的話是空字串 */
+  category: string;
+  tags: string[];
+  urgency: "low" | "normal" | "high";
+  owner_id: number | null;
   id: number;
   site_id: number;
   site_name: string;
@@ -125,10 +128,10 @@ export type StatusFilter = Status | "open" | "all";
 export type FeedbackAge = "fresh" | "waiting" | "overdue";
 
 export interface FeedbackFilter {
-  test_only?:boolean;
-  category?:string;
-  urgency?:string;
-  review_only?:boolean;
+  test_only?: boolean;
+  category?: string;
+  urgency?: string;
+  review_only?: boolean;
   age?: FeedbackAge;
   sort?: "newest" | "oldest";
   site_id?: number;
@@ -155,15 +158,17 @@ export interface Delivery extends Outcome {
 }
 
 export interface FeedbackDetail {
-  form?: {version:number;schema:import('./forms/types').FormSchema}|null;
-  answers?: Record<string,string|number|boolean|null>;
-  identity?: {subject?:string;email?:string;email_verified?:boolean;verified_at?:number};
-  is_test?:boolean;
-  submission_mode?:string;
-  category?:string;
-  tags?:string[];
-  urgency?:string;
-  owner_id?:number|null;
+  /** 送出時用的表單版本；很舊的訊息沒有 */
+  form: { version: number; schema: FormSchema } | null;
+  answers: Record<string, string | number | boolean | null>;
+  /** 沒有會員簽章時是空物件 */
+  identity: { subject?: string; email?: string; email_verified?: boolean; verified_at?: number };
+  submission_mode: string;
+  is_test: boolean;
+  category: string;
+  tags: string[];
+  urgency: "low" | "normal" | "high";
+  owner_id: number | null;
   id: number;
   site_id: number;
   site_name: string;

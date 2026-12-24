@@ -5,7 +5,10 @@ use crate::{
     state::AppState,
     workflow_audit,
 };
-use ai_kit::{AiClient, CompletionRequest, ProviderConfig, ProviderKind, SecretString};
+use ai_kit::{
+    AiClient, AiError, AiErrorKind, CompletionRequest, Effort, ProviderConfig, ProviderKind,
+    SecretString,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 #[derive(sqlx::FromRow, Clone)]
@@ -122,10 +125,7 @@ pub async fn save(
         return Err(AppError::bad("名稱或模型格式不符"));
     }
     let url = destination(state, body.kind, &body.base_url)?;
-    let kind = serde_json::to_value(body.kind)?
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let kind: String = serde_json::from_value(serde_json::to_value(body.kind)?)?;
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     super::authority(&mut tx, actor, None, true).await?;
     let id = if let Some(id) = id {
@@ -187,6 +187,52 @@ pub fn client(state: &AppState, provider: &StoredProvider) -> AppResult<AiClient
     )
     .map_err(|e| AppError::bad(e.safe_message))
 }
+/// 連線測試的回應很短，但會思考的模型把思考也算進輸出上限。
+const TEST_OUTPUT_TOKENS: u32 = 1024;
+/// 分類、摘要、引用不需要長考。只有 Claude 有這個設定，而 4.5 代的 Haiku 和 Sonnet 收到會拒絕整個請求。
+pub fn effort(kind: &str, model: &str) -> Option<Effort> {
+    (kind == "anthropic"
+        && !["haiku-4-5", "sonnet-4-5"]
+            .iter()
+            .any(|old| model.contains(old)))
+    .then_some(Effort::Low)
+}
+/// 給管理員看的原因。供應商自己的訊息可能帶著來信內容，所以只附狀態碼、錯誤代碼和請求編號。
+pub fn explain(error: &AiError) -> String {
+    let reason = match error.kind {
+        AiErrorKind::Authentication => "供應商不接受這組憑證或權限",
+        AiErrorKind::InvalidRequest => "供應商不接受這個請求，請確認模型名稱",
+        AiErrorKind::UnsupportedCapability => "這個模型或供應商不支援需要的功能",
+        AiErrorKind::RateLimited => "供應商目前限制用量，請稍後再試",
+        AiErrorKind::Timeout => "供應商沒有在時限內回應",
+        AiErrorKind::Network => "連不上供應商",
+        AiErrorKind::ProviderUnavailable => "供應商目前無法服務，請稍後再試",
+        AiErrorKind::Refused => "模型拒絕處理這則內容",
+        AiErrorKind::Incomplete => {
+            "模型沒有寫完回應；思考也算在輸出裡，請調高「單次輸出 token 上限」"
+        }
+        AiErrorKind::InvalidOutput => "模型的回應不符合要求的格式",
+    };
+    let details = [
+        error
+            .status
+            .filter(|status| *status >= 400)
+            .map(|status| format!("HTTP {status}")),
+        error.provider_error_type.clone(),
+        error
+            .provider_request_id
+            .as_ref()
+            .map(|id| format!("請求編號 {id}")),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
+    if details.is_empty() {
+        reason.into()
+    } else {
+        format!("{reason}（{}）", details.join("，"))
+    }
+}
 pub async fn test(state: &AppState, actor: i64, id: i64, revision: i64) -> AppResult<Provider> {
     let _permit = state
         .ai_slots
@@ -211,11 +257,11 @@ pub async fn test(state: &AppState, actor: i64, id: i64, revision: i64) -> AppRe
     )
     .await?;
     tx.commit().await?;
-    let result=client.complete(CompletionRequest{contract_version:1,system:"Return the synthetic connection check object only. No tools.".into(),input:json!({"check":"synthetic_connection_only"}),output_schema:json!({"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}),schema_name:"connection_check".into(),max_output_tokens:128,timeout_ms:15000,request_id:format!("connection-{id}-{revision}")}).await;
+    let result=client.complete(CompletionRequest{contract_version:1,system:"Return the synthetic connection check object only. No tools.".into(),input:json!({"check":"synthetic_connection_only"}),output_schema:json!({"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"],"additionalProperties":false}),schema_name:"connection_check".into(),max_output_tokens:TEST_OUTPUT_TOKENS,timeout_ms:15000,request_id:format!("connection-{id}-{revision}"),effort:effort(&provider.kind,&provider.model)}).await;
     let error = match result {
         Ok(r) if r.output["ok"] == true => None,
         Ok(_) => Some("供應商未通過結構化回應測試".to_owned()),
-        Err(e) => Some(e.safe_message),
+        Err(e) => Some(explain(&e)),
     };
     let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
     super::authority(&mut tx, actor, None, true).await?;
@@ -244,4 +290,36 @@ pub async fn test(state: &AppState, actor: i64, id: i64, revision: i64) -> AppRe
     let result = load(&mut tx, id).await?.public();
     tx.commit().await?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effort_is_only_sent_to_claude_models_that_accept_it() {
+        for model in ["claude-opus-5-6", "claude-sonnet-4-6", "claude-haiku-5-5"] {
+            assert_eq!(effort("anthropic", model), Some(Effort::Low));
+        }
+        for (kind, model) in [
+            ("anthropic", "claude-haiku-4-5"),
+            ("anthropic", "claude-sonnet-4-5-20250929"),
+            ("openai", "any-model"),
+            ("ollama", "any-model"),
+        ] {
+            assert_eq!(effort(kind, model), None, "{model}");
+        }
+    }
+    #[test]
+    fn errors_name_the_cause_without_the_provider_message() {
+        let mut error = AiError::new(AiErrorKind::InvalidRequest, "Provider rejected the request");
+        assert_eq!(explain(&error), "供應商不接受這個請求，請確認模型名稱");
+        error.status = Some(404);
+        error.provider_error_type = Some("not_found_error".into());
+        error.provider_request_id = Some("req_1".into());
+        assert_eq!(
+            explain(&error),
+            "供應商不接受這個請求，請確認模型名稱（HTTP 404，not_found_error，請求編號 req_1）"
+        );
+    }
 }

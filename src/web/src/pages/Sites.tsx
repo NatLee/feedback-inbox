@@ -1,5 +1,5 @@
 import { Bell, Globe, Plus, Users, Webhook } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
 import { api } from "../api";
 import { PageBody } from "../components/Layout";
@@ -21,15 +21,18 @@ function NewSiteDialog({ open, onClose }: { open: boolean; onClose: () => void }
     setError(null);
   }, [open]);
 
-  const save = async () => {
+  const formId = useId();
+  const save = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!name.trim() || busy) return;
     setBusy(true);
     setError(null);
     try {
       const site = await api.createSite({ name: name.trim(), url: url.trim() });
-      // 建好就去設定頁：那裡有表單網址和嵌入的寫法
-      navigate(`/sites/${site.id}`);
-    } catch (e) {
-      setError(errorText(e));
+      // 建好就去拿表單網址和嵌入的寫法
+      navigate(`/sites/${site.id}?tab=publish`);
+    } catch (err) {
+      setError(errorText(err));
     } finally {
       setBusy(false);
     }
@@ -40,18 +43,19 @@ function NewSiteDialog({ open, onClose }: { open: boolean; onClose: () => void }
       open={open}
       title="新增網站"
       onClose={onClose}
-      footer={
+      discard={name.trim() || url.trim() ? "網站還沒建立，填好的內容不會留下來。" : false}
+      footer={(requestClose) => (
         <>
-          <button className="btn btn-secondary" onClick={onClose}>
+          <button type="button" className="btn btn-secondary" onClick={requestClose}>
             取消
           </button>
-          <button className="btn btn-primary" disabled={busy || !name.trim()} onClick={() => void save()}>
-            {busy && <Spinner />} 建立
+          <button className="btn btn-primary" form={formId} disabled={busy || !name.trim()}>
+            {busy && <Spinner />}建立
           </button>
         </>
-      }
+      )}
     >
-      <div className="flex flex-col gap-3">
+      <form id={formId} className="flex flex-col gap-3" onSubmit={(e) => void save(e)}>
         <div>
           <label className="label" htmlFor="site-name">
             名稱
@@ -73,7 +77,7 @@ function NewSiteDialog({ open, onClose }: { open: boolean; onClose: () => void }
           />
         </div>
         {error && <ErrorBanner message={error} />}
-      </div>
+      </form>
     </Dialog>
   );
 }

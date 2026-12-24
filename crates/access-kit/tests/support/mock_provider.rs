@@ -13,26 +13,47 @@ use sha2::{Digest, Sha256};
 use signature::{SignatureEncoding, Signer};
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    },
 };
+/// What the authorization request carried, replayed by the token endpoint.
+#[derive(Clone, Default)]
+struct Pending {
+    challenge: String,
+    nonce: String,
+    scope: String,
+}
 #[derive(Clone)]
 pub struct MockProvider {
     pub origin: String,
     key: Arc<RsaPrivateKey>,
-    challenge: Arc<Mutex<HashMap<String, (String, String)>>>,
+    pending: Arc<Mutex<HashMap<String, Pending>>>,
+    /// Key generation: raising it rotates the published key id.
+    pub key_id: Arc<AtomicUsize>,
+    /// How often the discovery document was fetched.
+    pub discoveries: Arc<AtomicUsize>,
 }
 impl MockProvider {
-    pub fn router(origin: &str) -> Router {
+    pub fn new(origin: &str) -> Self {
         let key = {
             use rand_core::SeedableRng;
             let mut rng = rand_chacha::ChaCha20Rng::from_seed([42u8; 32]);
             RsaPrivateKey::new(&mut rng, 2048).expect("public deterministic fixture key")
         };
-        let state = Self {
+        Self {
             origin: origin.into(),
             key: Arc::new(key),
-            challenge: Arc::new(Mutex::new(HashMap::new())),
-        };
+            pending: Arc::default(),
+            key_id: Arc::default(),
+            discoveries: Arc::default(),
+        }
+    }
+    fn kid(&self) -> String {
+        format!("fixture-{}", self.key_id.load(Ordering::SeqCst))
+    }
+    pub fn router(self) -> Router {
         Router::new()
             .route(
                 "/google/issuer/.well-known/openid-configuration",
@@ -42,10 +63,11 @@ impl MockProvider {
             .route("/{provider}/authorize", get(authorize))
             .route("/{provider}/token", post(token))
             .route("/github/user", get(user))
-            .with_state(state)
+            .with_state(self)
     }
 }
 async fn metadata(State(s): State<MockProvider>) -> Json<Value> {
+    s.discoveries.fetch_add(1, Ordering::SeqCst);
     Json(
         json!({"issuer":format!("{}/google/issuer",s.origin),"authorization_endpoint":format!("{}/google/authorize",s.origin),"token_endpoint":format!("{}/google/token",s.origin),"jwks_uri":format!("{}/google/jwks",s.origin),"response_types_supported":["code"],"subject_types_supported":["public"],"id_token_signing_alg_values_supported":["RS256"],"token_endpoint_auth_methods_supported":["client_secret_post"],"code_challenge_methods_supported":["S256"]}),
     )
@@ -53,7 +75,7 @@ async fn metadata(State(s): State<MockProvider>) -> Json<Value> {
 async fn jwks(State(s): State<MockProvider>) -> Json<Value> {
     let key = s.key.to_public_key();
     Json(
-        json!({"keys":[{"kty":"RSA","kid":"fixture-only","use":"sig","alg":"RS256","n":URL_SAFE_NO_PAD.encode(key.n().to_bytes_be()),"e":URL_SAFE_NO_PAD.encode(key.e().to_bytes_be())}]}),
+        json!({"keys":[{"kty":"RSA","kid":s.kid(),"use":"sig","alg":"RS256","n":URL_SAFE_NO_PAD.encode(key.n().to_bytes_be()),"e":URL_SAFE_NO_PAD.encode(key.e().to_bytes_be())}]}),
     )
 }
 async fn authorize(
@@ -67,12 +89,14 @@ async fn authorize(
     let Ok(mut url) = url::Url::parse(redirect) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
-    s.challenge.lock().unwrap().insert(
+    let field = |name: &str| q.get(name).cloned().unwrap_or_default();
+    s.pending.lock().unwrap().insert(
         provider,
-        (
-            q.get("code_challenge").cloned().unwrap_or_default(),
-            q.get("nonce").cloned().unwrap_or_default(),
-        ),
+        Pending {
+            challenge: field("code_challenge"),
+            nonce: field("nonce"),
+            scope: field("scope"),
+        },
     );
     url.query_pairs_mut()
         .append_pair("code", "good")
@@ -84,8 +108,12 @@ async fn token(
     axum::extract::Path(provider): axum::extract::Path<String>,
     Form(q): Form<HashMap<String, String>>,
 ) -> Response {
-    let (challenge, nonce) = s
-        .challenge
+    let Pending {
+        challenge,
+        nonce,
+        scope,
+    } = s
+        .pending
         .lock()
         .unwrap()
         .get(&provider)
@@ -109,6 +137,10 @@ async fn token(
     let mode = q.get("code").map(String::as_str).unwrap_or("");
     let now = chrono::Utc::now().timestamp();
     let mut claims = json!({"iss":format!("{}/google/issuer",s.origin),"aud":"mock-client","sub":"google-subject-1234","exp":now+3600,"iat":now,"nonce":nonce,"email":"same-email@example.invalid"});
+    if scope.split(' ').any(|s| s == "profile") {
+        // Deliberately hostile: line breaks, a direction override and extra spaces.
+        claims["name"] = json!("  Fixture\u{202e}\n  Person ");
+    }
     match mode {
         "bad_nonce" => claims["nonce"] = json!("wrong"),
         "bad_iss" => claims["iss"] = json!("https://wrong.example"),
@@ -116,7 +148,7 @@ async fn token(
         "expired" => claims["exp"] = json!(now - 3600),
         _ => {}
     }
-    let header = json!({"alg":"RS256","kid":"fixture-only"});
+    let header = json!({"alg":"RS256","kid":s.kid()});
     let data = format!(
         "{}.{}",
         URL_SAFE_NO_PAD.encode(header.to_string()),

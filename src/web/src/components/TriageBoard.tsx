@@ -80,21 +80,12 @@ export function TriageBoard({ data }: { data: Stats }) {
             </Link>
           ))}
         </div>
-        <div className="sorting-caption">
-          {open ? (
-            <>
-              <span>依收件時間分袋，從最舊開始閱讀。</span>
-              <Link to="/inbox?status=open&sort=oldest">
-                全部待處理 <ArrowRight size={16} />
-              </Link>
-            </>
-          ) : (
-            <>
-              <CheckCheck size={16} />
-              <span>沒有待處理訊息。新來信會出現在這裡。</span>
-            </>
-          )}
-        </div>
+        {open === 0 && (
+          <div className="sorting-caption">
+            <CheckCheck size={16} />
+            <span>沒有待處理訊息。新來信會出現在這裡。</span>
+          </div>
+        )}
       </div>
     </section>
   );

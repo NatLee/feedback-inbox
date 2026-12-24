@@ -230,7 +230,7 @@ pub async fn classification(
     }
     let settings = crate::ai::policy::load(&mut tx, source.site_id).await?;
     if row.get::<String, _>("run_state") != "succeeded"
-        || row.get::<String, _>("source_hash") != crate::ai::analysis::source_hash(&source)
+        || row.get::<String, _>("source_hash") != crate::ai::analysis::source_hash(&source)?
         || row.get::<i64, _>("policy_revision") != settings.revision
     {
         return Err(AppError::conflict("來源或 AI 設定已變更，請重新分析"));

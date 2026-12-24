@@ -14,7 +14,7 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(socket).await.unwrap();
     let origin = format!("http://{}", listener.local_addr().unwrap());
     println!("Local test provider: {origin}");
-    axum::serve(listener, mock_provider::MockProvider::router(&origin))
+    axum::serve(listener, mock_provider::MockProvider::new(&origin).router())
         .await
         .unwrap();
 }

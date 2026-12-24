@@ -14,7 +14,7 @@
 .mail-row:focus-within::before { transform: scaleY(1); }
 .mail-list { animation: desk-arrive 240ms ease-out both; }
 .message-paper { animation: letter-open 180ms ease-out; }
-.letter-state { animation: state-receipt 180ms ease-out; }
+.letter-state-mark { animation: state-receipt 180ms ease-out; }
 .handling-notes ol > li { animation: history-arrive 180ms ease-out; }
 @keyframes desk-arrive {
   from { opacity: 0; transform: translateY(8px); }
@@ -33,6 +33,6 @@
   to { opacity: 1; transform: translateY(0); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .mail-list, .message-paper, .letter-state, .handling-notes ol > li { animation: none; }
+  .mail-list, .message-paper, .letter-state-mark, .handling-notes ol > li { animation: none; }
   .mail-row::before { transition: none; }
 }

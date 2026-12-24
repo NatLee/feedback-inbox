@@ -31,7 +31,10 @@ impl RateLimiter {
         if self.limit == 0 {
             return true;
         }
-        let mut hits = self.hits.lock().unwrap();
+        let mut hits = self
+            .hits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // 太多不同的來源時，先把過期的清掉，避免被灌爆
         if hits.len() > 10_000 {
             hits.retain(|_, times| {

@@ -8,6 +8,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::SqliteConnection;
 
 use crate::{
     auth::{self, Admin, CurrentUser},
@@ -262,17 +263,16 @@ fn clean_required(fields: &[String]) -> AppResult<String> {
     Ok(serde_json::to_string(&ordered)?)
 }
 
-async fn name_taken(state: &AppState, name: &str, except: i64) -> AppResult<bool> {
+async fn name_taken(tx: &mut SqliteConnection, name: &str, except: i64) -> AppResult<bool> {
     let taken: Option<i64> = sqlx::query_scalar("SELECT id FROM sites WHERE name = ? AND id != ?")
         .bind(name)
         .bind(except)
-        .fetch_optional(&state.db)
+        .fetch_optional(&mut *tx)
         .await?;
     Ok(taken.is_some())
 }
 
-async fn set_members(state: &AppState, site_id: i64, member_ids: &[i64]) -> AppResult<()> {
-    let mut tx = state.db.begin().await?;
+async fn set_members(tx: &mut SqliteConnection, site_id: i64, member_ids: &[i64]) -> AppResult<()> {
     sqlx::query("DELETE FROM site_members WHERE site_id = ?")
         .bind(site_id)
         .execute(&mut *tx)
@@ -292,21 +292,19 @@ async fn set_members(state: &AppState, site_id: i64, member_ids: &[i64]) -> AppR
             return Err(AppError::bad(format!("找不到帳號 {user_id}")));
         }
     }
-    tx.commit().await?;
     Ok(())
 }
 
+/// 網站、第一版表單和負責人一起寫入；任何一項不合法就什麼都不留下，改好可以直接再送一次。
 pub async fn create(
     State(state): State<AppState>,
     Admin(admin): Admin,
     Json(body): Json<SiteBody>,
 ) -> AppResult<Json<Site>> {
     let name = clean_name(body.name.as_deref().unwrap_or_default())?;
-    if name_taken(&state, &name, 0).await? {
-        return Err(AppError::conflict("已經有同名的網站"));
-    }
     let url = clean_url(body.url.as_deref().unwrap_or_default(), "網址")?;
     let origins = clean_origins(body.allowed_origins.as_deref().unwrap_or_default())?;
+    let embeds = clean_origins(body.embed_origins.as_deref().unwrap_or_default())?;
     let required = match &body.required_fields {
         Some(fields) => clean_required(fields)?,
         None => r#"["name","email","message"]"#.to_owned(),
@@ -319,35 +317,34 @@ pub async fn create(
         body.webhook_url.as_deref().unwrap_or_default(),
         "Webhook 網址",
     )?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    if name_taken(&mut tx, &name, 0).await? {
+        return Err(AppError::conflict("已經有同名的網站"));
+    }
     let id = sqlx::query(
-        "INSERT INTO sites (name, url, key, allowed_origins, required_fields, redirect_url,
-            webhook_url, notify_email, active, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO sites (name, url, key, allowed_origins, embed_origins, required_fields,
+            redirect_url, webhook_url, notify_email, active, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&name)
     .bind(url)
     .bind(auth::random_hex(8))
     .bind(origins)
+    .bind(embeds)
     .bind(required)
     .bind(redirect_url)
     .bind(webhook_url)
     .bind(body.notify_email.unwrap_or(true))
     .bind(body.active.unwrap_or(true))
     .bind(db::now())
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?
     .last_insert_rowid();
-    crate::forms::ensure_site(&state.db, id).await?;
-    if let Some(origins) = &body.embed_origins {
-        sqlx::query("UPDATE sites SET embed_origins=? WHERE id=?")
-            .bind(clean_origins(origins)?)
-            .bind(id)
-            .execute(&state.db)
-            .await?;
-    }
+    crate::forms::create_first_version(&mut tx, id).await?;
     // 沒指定負責人時，先放建立的人
     let member_ids = body.member_ids.unwrap_or_else(|| vec![admin.id]);
-    set_members(&state, id, &member_ids).await?;
+    set_members(&mut tx, id, &member_ids).await?;
+    tx.commit().await?;
     Ok(Json(one(&state, &admin, id).await?))
 }
 
@@ -372,9 +369,6 @@ pub async fn update(
         Some(name) => clean_name(name)?,
         None => current.name.clone(),
     };
-    if name_taken(&state, &name, id).await? {
-        return Err(AppError::conflict("已經有同名的網站"));
-    }
     let url = match &body.url {
         Some(url) => clean_url(url, "網址")?,
         None => current.url.clone(),
@@ -397,7 +391,10 @@ pub async fn update(
         Some(url) => clean_url(url, "Webhook 網址")?,
         None => current.webhook_url.clone(),
     };
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    if name_taken(&mut tx, &name, id).await? {
+        return Err(AppError::conflict("已經有同名的網站"));
+    }
     sqlx::query(
         "UPDATE sites SET name = ?, url = ?, allowed_origins = ?, required_fields = ?,
             redirect_url = ?, webhook_url = ?, notify_email = ?, active = ?, origin_mode = ?, embed_origins = ?
@@ -418,10 +415,10 @@ pub async fn update(
     if let Some(fields) = &body.required_fields {
         crate::forms::publish_required(&mut tx, id, fields, admin.id).await?;
     }
-    tx.commit().await?;
     if let Some(member_ids) = &body.member_ids {
-        set_members(&state, id, member_ids).await?;
+        set_members(&mut tx, id, member_ids).await?;
     }
+    tx.commit().await?;
     Ok(Json(one(&state, &admin, id).await?))
 }
 

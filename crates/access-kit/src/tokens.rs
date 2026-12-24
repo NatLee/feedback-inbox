@@ -89,7 +89,7 @@ async fn code(kit: &AccessKit, b: &HashMap<String, String>) -> Result<Value, Acc
     if kit.0.host.active_principal(user).await?.is_none() {
         return Err(invalid());
     }
-    kit.rate(format!("token-user:{user}"), 30)?;
+    kit.rate("token-user", &user.to_string(), 30)?;
     let scopes: String = r.get("scopes");
     let id = random();
     let expiry = now() + 30 * 86400;
@@ -122,15 +122,25 @@ async fn refresh(kit: &AccessKit, b: &HashMap<String, String>) -> Result<Value, 
     }
     let previous: Vec<String> = serde_json::from_str(&r.get::<String, _>("scopes"))
         .map_err(|_| AccessError::unavailable())?;
+    let refused = || AccessError::bad("invalid_scope", "Refresh cannot increase scopes");
     let scopes = match b.get("scope") {
         None => previous.clone(),
-        Some(s) => s.split_whitespace().map(str::to_owned).collect::<Vec<_>>(),
+        Some(requested) => {
+            // Only known names are kept, each once, so the list never outgrows `previous`.
+            let mut scopes: Vec<String> = Vec::new();
+            for scope in requested.split_whitespace() {
+                if !previous.iter().any(|p| p == scope) {
+                    return Err(refused());
+                }
+                if !scopes.iter().any(|s| s == scope) {
+                    scopes.push(scope.to_owned());
+                }
+            }
+            scopes
+        }
     };
-    if scopes.is_empty() || scopes.iter().any(|s| !previous.contains(s)) {
-        return Err(AccessError::bad(
-            "invalid_scope",
-            "Refresh cannot increase scopes",
-        ));
+    if scopes.is_empty() {
+        return Err(refused());
     }
     if kit
         .0
@@ -159,7 +169,7 @@ async fn refresh(kit: &AccessKit, b: &HashMap<String, String>) -> Result<Value, 
     if !grant_active {
         return Err(invalid());
     }
-    kit.rate(format!("token-user:{}", r.get::<i64, _>("user_id")), 30)?;
+    kit.rate("token-user", &r.get::<i64, _>("user_id").to_string(), 30)?;
     let response = issue(
         &mut tx,
         &id,
@@ -213,8 +223,8 @@ pub(crate) async fn revoke_grant(
         .bind(id)
         .fetch_optional(&kit.0.db)
         .await?;
-    if owner != Some(user.user_id) && user.role != crate::Role::Admin {
-        return Err(AccessError::denied());
+    if owner.is_none() || (owner != Some(user.user_id) && user.role != crate::Role::Admin) {
+        return Err(AccessError::not_found("Grant not found"));
     }
     let mut tx = kit.0.db.begin().await?;
     revoke_transaction(&mut tx, id).await?;

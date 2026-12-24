@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 const MAX_REQUEST: usize = 128 * 1024;
 const MAX_RESPONSE: usize = 1024 * 1024;
+const MAX_ERROR_BODY: usize = 64 * 1024;
 
 /// Each client owns a redirect-disabled transport; headers cannot follow a redirect.
 pub struct AiClient {
@@ -78,6 +79,12 @@ impl AiClient {
                 "Invalid completion contract or schema",
             ));
         }
+        if q.effort.is_some() && self.config.kind != ProviderKind::Anthropic {
+            return Err(AiError::new(
+                AiErrorKind::UnsupportedCapability,
+                "Effort is only supported for Anthropic models",
+            ));
+        }
         let validator = jsonschema::validator_for(&q.output_schema)
             .map_err(|_| AiError::new(AiErrorKind::InvalidRequest, "Invalid output JSON schema"))?;
         let (path, body) = match self.config.kind {
@@ -117,53 +124,53 @@ impl AiClient {
             req = req.header("anthropic-version", "2023-06-01");
         }
         let start = Instant::now();
-        let mut response = req.send().await.map_err(transport_error)?;
-        let status = response.status();
-        if !status.is_success() {
-            let kind = match status.as_u16() {
-                401 | 403 => AiErrorKind::Authentication,
-                429 => AiErrorKind::RateLimited,
-                500..=599 => AiErrorKind::ProviderUnavailable,
-                _ => AiErrorKind::InvalidRequest,
-            };
-            let mut e = AiError::new(kind, "Provider rejected the request");
-            e.retry_after_ms = response
-                .headers()
-                .get("retry-after")
-                .and_then(|h| h.to_str().ok())
-                .and_then(|s| s.parse::<u64>().ok())
-                .map(|n| n.min(300) * 1000);
-            return Err(e);
+        let response = req.send().await.map_err(transport_error)?;
+        let status = response.status().as_u16();
+        let request_id = provider_request_id(response.headers());
+        // Whatever fails from here on, keep what support needs to find the call.
+        self.read(response, &validator, start, request_id.clone())
+            .await
+            .map_err(|mut error| {
+                error.status = Some(status);
+                error.provider_request_id = error.provider_request_id.or(request_id);
+                error
+            })
+    }
+    async fn read(
+        &self,
+        mut response: reqwest::Response,
+        validator: &jsonschema::Validator,
+        start: Instant,
+        request_id: Option<String>,
+    ) -> Result<CompletionResult, AiError> {
+        if !response.status().is_success() {
+            return Err(rejection(response).await);
         }
-        let request_id = response
-            .headers()
-            .get("x-request-id")
-            .and_then(|v| v.to_str().ok())
-            .filter(|s| s.len() <= 200)
-            .map(str::to_owned);
-        if response
-            .content_length()
-            .is_some_and(|n| n > MAX_RESPONSE as u64)
-        {
-            return Err(oversize());
-        }
-        let mut bytes = Vec::new();
-        while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
-            if bytes.len().saturating_add(chunk.len()) > MAX_RESPONSE {
-                return Err(oversize());
-            }
-            bytes.extend_from_slice(&chunk);
-        }
+        let bytes = body(&mut response, MAX_RESPONSE)
+            .await?
+            .ok_or_else(oversize)?;
         let raw: Value = serde_json::from_slice(&bytes).map_err(|_| invalid_output())?;
+        let request_id = request_id.or_else(|| {
+            raw.get("id")
+                .and_then(Value::as_str)
+                .filter(|s| s.len() <= 200)
+                .map(str::to_owned)
+        });
         let text = match self.config.kind {
-            ProviderKind::OpenAi => crate::openai::text(&raw)?,
-            ProviderKind::Anthropic => crate::anthropic::text(&raw)?,
-            ProviderKind::Ollama => crate::ollama::text(&raw)?,
+            ProviderKind::OpenAi => crate::openai::text(&raw),
+            ProviderKind::Anthropic => crate::anthropic::text(&raw),
+            ProviderKind::Ollama => crate::ollama::text(&raw),
         };
-        let output: Value = serde_json::from_str(&text).map_err(|_| invalid_output())?;
-        if !validator.is_valid(&output) {
-            return Err(invalid_output());
-        }
+        let output = text.and_then(|text| {
+            serde_json::from_str::<Value>(&text)
+                .ok()
+                .filter(|output| validator.is_valid(output))
+                .ok_or_else(invalid_output)
+        });
+        let output = output.map_err(|mut error| {
+            error.provider_request_id = request_id.clone();
+            error
+        })?;
         let usage = match self.config.kind {
             ProviderKind::Ollama => {
                 token_usage(raw.get("prompt_eval_count"), raw.get("eval_count"))
@@ -180,16 +187,82 @@ impl AiClient {
                 .and_then(Value::as_str)
                 .unwrap_or(&self.config.model)
                 .to_owned(),
-            provider_request_id: request_id.or_else(|| {
-                raw.get("id")
-                    .and_then(Value::as_str)
-                    .filter(|s| s.len() <= 200)
-                    .map(str::to_owned)
-            }),
+            provider_request_id: request_id,
             usage,
             duration_ms: start.elapsed().as_millis().min(u64::MAX as u128) as u64,
         })
     }
+}
+/// `request-id` is Anthropic's header, `x-request-id` OpenAI's.
+fn provider_request_id(headers: &reqwest::header::HeaderMap) -> Option<String> {
+    ["request-id", "x-request-id"]
+        .iter()
+        .find_map(|name| headers.get(*name))
+        .and_then(|value| value.to_str().ok())
+        .filter(|s| !s.is_empty() && s.len() <= 200)
+        .map(str::to_owned)
+}
+/// Bounded body; `None` when the provider sends more than `limit`.
+async fn body(response: &mut reqwest::Response, limit: usize) -> Result<Option<Vec<u8>>, AiError> {
+    if response
+        .content_length()
+        .is_some_and(|length| length > limit as u64)
+    {
+        return Ok(None);
+    }
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(transport_error)? {
+        if bytes.len().saturating_add(chunk.len()) > limit {
+            return Ok(None);
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(Some(bytes))
+}
+async fn rejection(mut response: reqwest::Response) -> AiError {
+    let (kind, message) = match response.status().as_u16() {
+        401 | 403 => (
+            AiErrorKind::Authentication,
+            "Provider rejected the credential or its permissions",
+        ),
+        404 => (
+            AiErrorKind::InvalidRequest,
+            "Provider does not know this model or endpoint",
+        ),
+        429 => (AiErrorKind::RateLimited, "Provider rate limit reached"),
+        500..=599 => (
+            AiErrorKind::ProviderUnavailable,
+            "Provider is temporarily unavailable",
+        ),
+        _ => (AiErrorKind::InvalidRequest, "Provider rejected the request"),
+    };
+    let mut error = AiError::new(kind, message);
+    error.retry_after_ms = response
+        .headers()
+        .get("retry-after")
+        .and_then(|h| h.to_str().ok())
+        .and_then(|s| s.parse::<u64>().ok())
+        .map(|n| n.min(300) * 1000);
+    error.provider_error_type = body(&mut response, MAX_ERROR_BODY)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+        .and_then(|raw| {
+            raw.pointer("/error/type")
+                .and_then(Value::as_str)
+                .and_then(token)
+        });
+    error
+}
+/// An enum-like provider value, or nothing: free text could carry the prompt or a key.
+pub(crate) fn token(value: &str) -> Option<String> {
+    (!value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_'))
+    .then(|| value.to_owned())
 }
 fn token_usage(input: Option<&Value>, output: Option<&Value>) -> Option<TokenUsage> {
     let input_tokens = input.and_then(Value::as_u64);

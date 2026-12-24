@@ -24,25 +24,25 @@ Feedback Inbox 是這些表單的後端和收件匣。把表單的 `action` 指�
 
 ### 總覽：今天先拆哪一封
 
-打開就看到還有幾封在等，主要按鈕「從最舊的來信開始」直接帶到等最久的那一封。右側把待處理來信分成已滿 7 天、1–7 天內、未滿 24 小時三個信封；等待時間從收件時間算起，不是回覆速度或 SLA。下方是按瀏覽器時區切日的 30 天來信日曆、各網站處理負載與最近來信，點任何數字、日期或網站都會帶著同樣條件進收件匣。
+打開就看到還有幾封在等，主要按鈕「從最舊的來信開始」直接帶到等最久的那一封。右側把待處理來信分成已滿 7 天、1–7 天內、未滿 24 小時三個信封；等待時間從收件時間算起，不是回覆速度或 SLA。下方是最近來信與各網站處理負載，再往下是按瀏覽器時區切日的 30 天來信日曆；點任何數字、日期或網站都會帶著同樣條件進收件匣。
 
-![總覽：待處理封數、三個等待信封、30 天日曆與網站負載](docs/images/screenshot-overview-light.png)
+![總覽：待處理封數、三個等待信封、最近來信、網站負載與 30 天日曆](docs/images/screenshot-overview-light.png)
 
 ### 收件匣：篩選、整批處理、匯出
 
-狀態分頁、網站、日期與「收到多久」可以一起篩選，搜尋、整批改狀態與 CSV 匯出都沿用同一組條件與排序。
+搜尋、網站與「收到多久」隨手可用；日期、優先程度、分類、回信狀態與測試來信收在「更多篩選」。條件可以一起使用、留在網址裡，看完一封信回來還是同一份清單。整批改狀態與 CSV 匯出都沿用同一組條件與排序。
 
 ![收件匣：狀態分頁、篩選與 CSV 匯出](docs/images/screenshot-inbox-light.png)
 
 ### 來信：原文、聯絡方式與處理紀錄
 
-原文放在帶收件日期與編號的信紙上；旁邊是聯絡方式、狀態、只給同事看的備註、通知結果，以及誰在什麼時候改了什麼。
+原文放在信紙上，信頭是來信者、收件日期與編號，狀態只有一個地方改。緊接著是只給同事看的備註、誰在什麼時候改了什麼，再來是來源與通知結果。設定了 AI 或寄信之後，摘要與回信排在信的旁邊，可以邊看原文邊寫。
 
 ![來信內容、狀態與團隊備註](docs/images/screenshot-detail-light.png)
 
 ### 網站與表單
 
-每個網站有自己的表單、來源限制、負責人與通知方式。表單編輯器左邊調欄位、右邊即時預覽，發布後產生新版本；每封來信保留當時的欄位版本。「發布與嵌入」提供現成連結與 iframe／HTML／JavaScript／後端範例。
+每個網站有自己的表單、來源限制、負責人與通知方式。表單編輯器左邊是欄位清單、一次打開一欄，右邊即時預覽。上方固定的一列會說訪客看到的是不是同一份；發布後產生新版本，每封來信保留當時的欄位版本，移除過的已發布欄位也能加回來。「發布與來源」提供現成連結、iframe／HTML／JavaScript／後端範例，以及可以使用它們的來源。沒儲存的修改在換分頁之後還在，離開頁面之前會先問。
 
 ![表單編輯器與即時預覽（合成設定）](docs/images/forms-ai-builder.png)
 
@@ -150,12 +150,12 @@ flowchart LR
   API --> SQLite[(SQLite volume)]
 ```
 
-瀏覽器網址須與 `ACCESS_PUBLIC_URL` 完全相同；預設使用 `http://127.0.0.1:8787`。正式 HTTPS 網域、既有 URL 變數、代理路由與升級方式見 [nginx 部署說明](docs/nginx-deployment.md)。
+瀏覽器網址須與 `ACCESS_PUBLIC_URL` 完全相同；預設使用 `http://127.0.0.1:8787`。正式 HTTPS 網域、網址變數、代理路由與升級方式見 [nginx 部署說明](docs/nginx-deployment.md)。
 
 打開 <http://127.0.0.1:8787>，第一次會請你建立管理員帳號。接著：
 
-1. 到「網站」新增網站，在「表單」調整欄位並發布。可直接分享現成連結；從其他網站送出時，先在「通知與負責人」加入精確來源。
-2. 在「發布與嵌入」複製包含目前欄位及版本的程式碼。以下是只使用基本欄位的相容 HTML 範例：
+1. 到「網站」新增網站，在「表單」調整欄位並發布。可直接分享現成連結；從其他網站送出時，先在「發布與來源」加入精確來源。
+2. 在同一個分頁複製包含目前欄位及版本的程式碼。以下是只使用基本欄位的相容 HTML 範例：
 
    ```html
    <form action="http://127.0.0.1:8787/f/你的表單代碼" method="post">
@@ -206,7 +206,7 @@ docker compose --profile mail up -d
 前面放一個有 HTTPS 的反向代理（Caddy、nginx…），然後設定：
 
 - `FI_PUBLIC_URL`：外部看到的網址。表單網址和通知信裡的連結用它組，是 https 時登入 cookie 會加 `Secure`。
-- `FI_TRUST_PROXY=true`：訪客的 IP 才會是對的（次數限制是照 IP 算的）。
+- 這個代理放在內建的 nginx 前面時，設 `ACCESS_TRUSTED_PROXIES=2`：表單和登入的次數限制照訪客的 IP 算，這個 IP 也會跟著訊息一起存。沒設的話，所有訪客看起來都是那個代理，共用同一份限制。
 - 每個網站的「允許的來源」填上自己的網址，別的網站就不能拿你的表單網址來送。
 
 ## 設定
@@ -222,15 +222,15 @@ docker compose --profile mail up -d
 | `ACCESS_GITHUB_CLIENT_ID`、`ACCESS_GITHUB_CLIENT_SECRET` | | GitHub 登入／綁定，沒設就不顯示可用 |
 | `ACCESS_GOOGLE_CLIENT_ID`、`ACCESS_GOOGLE_CLIENT_SECRET` | | Google 登入／綁定，沒設就不顯示可用 |
 | `FI_COOKIE_SECURE` | 看 `FI_PUBLIC_URL` | `true` / `false`，強制指定 cookie 要不要加 `Secure` |
-| `FI_TRUST_PROXY` | `false` | 前面有反向代理時設 `true`，訪客的 IP 改看 `X-Forwarded-For` |
-| `FI_RATE_LIMIT` | `10` | 同一個 IP 一分鐘最多送幾次表單，`0` 是不限制 |
+| `ACCESS_TRUSTED_PROXIES` | `0`；docker compose 為 `1` | 伺服器前面有幾層可信任的反向代理。訪客的 IP 看它們寫在 `X-Forwarded-For` 的位址，訪客自己加的不採用 |
+| `FI_RATE_LIMIT` | `10` | 同一個訪客 IP（IPv6 是同一個 /64）一分鐘最多送幾次表單，`0` 是不限制 |
 | `FI_SMTP_HOST` | | SMTP 伺服器。沒設就不寄通知信 |
 | `FI_SMTP_PORT` | 看 `FI_SMTP_TLS` | `starttls` 是 587、`tls` 是 465、`none` 是 25 |
 | `FI_SMTP_USERNAME`、`FI_SMTP_PASSWORD` | | SMTP 的帳號密碼 |
 | `FI_SMTP_FROM` | | 寄件人，例如 `Feedback Inbox <inbox@example.com>`。設了 `FI_SMTP_HOST` 就要設 |
 | `FI_SMTP_TLS` | `starttls` | `starttls`、`tls` 或 `none` |
 | `FI_AI_SECRET_KEY` | | 啟用 AI 與會員簽章時必填：`openssl rand -base64 32` 產生，和 SQLite 分開備份 |
-| `FI_AI_ALLOWED_OLLAMA_ORIGINS` | | 允許連線的 Ollama 來源，逗號分隔，例如 `http://127.0.0.1:11434` |
+| `FI_AI_ALLOWED_OLLAMA_ORIGINS` | `http://127.0.0.1:11434` | 允許連線的 Ollama 來源，逗號分隔。用 docker compose 時，主機上的 Ollama 是 `http://host.docker.internal:11434` |
 | `FI_AI_CONCURRENCY` | `2` | 同時進行的 AI 工作數，1–8 |
 | `FI_AI_AUTO_SEND_ENABLED` | `false` | 自動回覆的部署總開關；網站設定與核准規則仍然需要 |
 | `FI_DEMO_PASSWORD` | 隨機 | `feedback-inbox demo` 建立範例帳號時使用的密碼 |
@@ -247,16 +247,16 @@ docker compose --profile mail up -d
 
 ```bash
 # 後端：http://127.0.0.1:8787
-cd src/api && ACCESS_PUBLIC_URL=http://127.0.0.1:5173 cargo run
+ACCESS_PUBLIC_URL=http://127.0.0.1:5173 cargo run
 
 # 前端：http://127.0.0.1:5173，/api 和 /f 會轉給後端
 cd src/web && pnpm install && pnpm dev --host 127.0.0.1 --port 5173 --strictPort
 ```
 
 ```bash
-cd src/api && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+cargo fmt --all --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo test --workspace --locked
 cd src/web && pnpm test && pnpm build                # build 會先跑 tsc 型別檢查；沒有另外的 lint 指令
-python docs/frontend_style_audit.py                  # 前端樣式規則：間距、字重、圖示尺寸
+python docs/frontend_style_audit.py                  # 前端樣式規則：間距、字重、字級、圖示尺寸
 bash docs/smoke-test.sh http://127.0.0.1:8787   # 對一個空的執行個體跑一輪
 ```
 
@@ -266,7 +266,7 @@ API 和 webhook 的格式在 [docs/api.md](docs/api.md)。
 
 ### 首次登入與建立管理員
 
-第一次開啟空白安裝時，首頁、登入頁和需要登入的頁面都會自動導向 `/first-login`。輸入 3–32 個英文字母、數字或 `. _ -` 的帳號、選填顯示名稱，以及 8–200 個字元的密碼與確認密碼，按「建立管理員」後即以新管理員身份進入工作空間。密碼不一致時不會送出請求。
+第一次開啟空白安裝時，首頁、登入頁和需要登入的頁面都會自動導向 `/first-login`。輸入 3–64 個英文字母、數字或 `. _ -` 的帳號、選填顯示名稱（最多 100 個字元），以及 8–200 個字元的密碼與確認密碼，按「建立管理員」後即以新管理員身份進入工作空間。密碼不一致時不會送出請求。
 
 這個頁面只用來建立第一位管理員。有帳號的安裝會改顯示 `/login`；其他成員可由管理員新增，或依註冊設定自行申請。若另一位管理員已先完成設定，舊頁面會自動轉成登入。透過 OAuth 登入的合法本站授權流程會在建立帳號後接續進行。
 

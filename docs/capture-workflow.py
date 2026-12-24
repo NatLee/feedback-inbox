@@ -98,7 +98,7 @@ async def main():
         try:
             await page.get_by_label("狀態", exact=True).select_option("done")
             await expect(page.get_by_label("狀態", exact=True)).to_have_value("done")
-            await expect(page.locator(".letter-state")).to_have_text("目前狀態 · 已完成")
+            await expect(page.locator(".letter-state-mark")).to_have_attribute("data-status", "done")
             await page.wait_for_timeout(360)
             await page.get_by_label("新增備註", exact=True).fill(NOTE)
             await page.get_by_role("button", name="新增備註", exact=True).click()
@@ -123,7 +123,7 @@ async def main():
             await page.goto(location, wait_until="networkidle")
             await page.emulate_media(reduced_motion="reduce")
             assert await page.locator(".message-paper").evaluate("e => getComputedStyle(e).animationName") == "none"
-            assert await page.locator(".letter-state").evaluate("e => getComputedStyle(e).animationName") == "none"
+            assert await page.locator(".letter-state-mark").evaluate("e => getComputedStyle(e).animationName") == "none"
             await page.set_viewport_size({"width": 390, "height": 844})
             await settle(page)
             await expect(page.get_by_text(NOTE, exact=True)).to_be_visible()

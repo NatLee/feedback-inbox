@@ -1,9 +1,94 @@
-import {useState} from 'react';
-import {Link} from 'react-router';
-import {ArrowUpRight,RefreshCw} from 'lucide-react';
-import {PageBody} from '../components/Layout';
-import {ErrorBanner,Loading,PageHeader} from '../components/ui';
-import {useAsync} from '../lib/hooks';
-import {aiApi} from './api';
-import {StateStamp} from './shared';
-export function ReviewQueue(){const{data,error,reload}=useAsync(aiApi.review,[]);const[filter,setFilter]=useState('pending');const items=data?.items.filter(i=>filter==='all'||filter==='unknown'?filter==='all'||i.outbound_state==='delivery_unknown':i.draft_state==='draft'||['failed','superseded'].includes(i.run_state||'')||(!i.outbound_state&&!!i.fallback_reason));return <PageBody><PageHeader title="待審回信" subtitle="逐封核對來源、事實與收件者，讓每次回覆都有明確的審核紀錄。" actions={<button className="btn btn-secondary" onClick={()=>void reload()}><RefreshCw className="size-4"/>重新整理</button>}/><div className="mb-5 flex flex-wrap gap-2" role="tablist" aria-label="回覆篩選">{[['pending','待人工處理'],['unknown','寄送結果不明'],['all','全部工作紀錄']].map(([key,label])=><button key={key} role="tab" aria-selected={filter===key} className={`btn ${filter===key?'btn-primary':'btn-secondary'}`} onClick={()=>setFilter(key)}>{label}</button>)}</div>{error&&<ErrorBanner message={error}/>} {!data&&!error&&<Loading/>}{items?.length===0&&<div className="ai-empty"><span className="section-index">目前沒有待辦</span><p className="mt-3">符合這個篩選的回信會顯示在這裡。也可以從任何來信開啟客戶回信區。</p></div>}<div className="space-y-3">{items?.map(item=><Link to={`/inbox/${item.feedback_id}`} key={item.feedback_id} className="card block p-5 transition-colors hover:border-brand-400"><div className="flex flex-wrap items-start justify-between gap-3"><div><span className="section-index">{item.site_name} · #{String(item.feedback_id).padStart(5,'0')}</span><h2 className="mt-2 text-lg font-semibold">{item.sender||'未具名來信'}</h2></div><ArrowUpRight className="size-5 text-brand-600"/></div><div className="mt-4 flex flex-wrap gap-2">{item.draft_state&&<StateStamp state={item.draft_state}/>} {item.outbound_state&&<StateStamp state={item.outbound_state}/>} {!item.draft_state&&item.run_state&&<StateStamp state={item.run_state}/>}</div>{item.fallback_reason&&<p className="mt-3 text-sm leading-7 text-zinc-500">{item.fallback_reason}</p>}<p className="hint mt-3">{new Date(item.created_at).toLocaleString('zh-TW')} · 開啟來信與審核</p></Link>)}</div></PageBody>}
+import { ArrowRight, RefreshCw } from "lucide-react";
+import { useState } from "react";
+import { Link } from "react-router";
+import { PageBody } from "../components/Layout";
+import { ErrorBanner, Loading, PageHeader, TabBar } from "../components/ui";
+import { dateTime, timeAgo } from "../lib/format";
+import { useAsync, useRefreshOnReturn } from "../lib/hooks";
+import { aiApi } from "./api";
+import { StateStamp } from "./shared";
+import type { ReviewItem } from "./types";
+
+type Filter = "pending" | "unknown" | "all";
+
+/** 還需要人做點什麼：上次寄失敗了，或還沒有任何一封寄出去（或正在寄）而草稿、分析在等人。 */
+export function needsAttention(item: ReviewItem): boolean {
+  if (item.outbound_state === "failed") return true;
+  if (["queued", "sending", "sent", "delivery_unknown"].includes(item.outbound_state ?? "")) return false;
+  return item.draft_state === "draft" || ["failed", "superseded"].includes(item.run_state ?? "") || !!item.fallback_reason;
+}
+
+const MATCH: Record<Filter, (item: ReviewItem) => boolean> = {
+  pending: needsAttention,
+  unknown: (item) => item.outbound_state === "delivery_unknown",
+  all: () => true,
+};
+const EMPTY: Record<Filter, string> = {
+  pending: "沒有等著處理的回信。有新的草稿、寄送失敗或分析失敗時會出現在這裡。",
+  unknown: "沒有寄送結果不明的信。",
+  all: "還沒有任何草稿或分析。打開一則來信就可以開始寫回信。",
+};
+
+export function ReviewQueue() {
+  const { data, error, loading, reload } = useAsync(aiApi.review, []);
+  useRefreshOnReturn(reload);
+  const [filter, setFilter] = useState<Filter>("pending");
+  const items = data?.items.filter(MATCH[filter]);
+  const count = (key: Filter) => data?.items.filter(MATCH[key]).length;
+  return (
+    <PageBody>
+      <PageHeader
+        title="待審回信"
+        subtitle="逐封核對內容和收件者，再寄給來信者。"
+        actions={
+          <button type="button" className="btn btn-secondary" disabled={loading} onClick={() => void reload()}>
+            <RefreshCw className="size-4" />
+            重新整理
+          </button>
+        }
+      />
+      <TabBar
+        label="回覆篩選"
+        value={filter}
+        onChange={setFilter}
+        tabs={[
+          { key: "pending", label: "待人工處理", count: count("pending") },
+          { key: "unknown", label: "寄送結果不明", count: count("unknown") },
+          { key: "all", label: "全部工作紀錄", count: count("all") },
+        ]}
+      />
+      {error && <ErrorBanner message={error} />}
+      {!data && !error && <Loading />}
+      {items?.length === 0 && <p className="ai-empty">{EMPTY[filter]}</p>}
+      {!!items?.length && (
+        <ul className="card review-list">
+          {items.map((item) => (
+            <li key={item.feedback_id}>
+              <Link to={`/inbox/${item.feedback_id}`}>
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <strong>{item.sender || "未具名來信"}</strong>
+                    {item.outbound_state ? (
+                      <StateStamp state={item.outbound_state} />
+                    ) : item.draft_state ? (
+                      <StateStamp state={item.draft_state} />
+                    ) : (
+                      item.run_state && <StateStamp state={item.run_state} />
+                    )}
+                  </span>
+                  <span className="hint mt-1 block">
+                    {item.site_name}・#{String(item.feedback_id).padStart(5, "0")}・
+                    <span title={dateTime(item.created_at)}>{timeAgo(item.created_at)}</span>
+                    {item.outbound_state === "failed" && "・上次沒有寄出，需要重新核對"}
+                    {!item.outbound_state && item.fallback_reason && `・沒有自動回覆：${item.fallback_reason}`}
+                  </span>
+                </span>
+                <ArrowRight className="size-4" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </PageBody>
+  );
+}

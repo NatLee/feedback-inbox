@@ -13,6 +13,11 @@ export function senderName(item: { name: string; email: string }): string {
   return item.name || item.email || "（沒留名字）";
 }
 
+/** 頭像裡的那個字；沒留名字的顯示「匿」。 */
+export function initial(name: string): string {
+  return Array.from(name.trim())[0] ?? "匿";
+}
+
 /** 一則訊息的摘要列（首頁「最新訊息」用）。 */
 export function FeedbackRow({ item }: { item: FeedbackItem }) {
   return (
@@ -21,7 +26,7 @@ export function FeedbackRow({ item }: { item: FeedbackItem }) {
       className="flex items-start gap-3 px-4 py-3 transition-colors hover:bg-zinc-50 sm:px-5 dark:hover:bg-zinc-800/50"
     >
       <span className="mt-1 grid size-8 shrink-0 place-items-center rounded-full bg-brand-100 text-xs font-semibold text-brand-700 dark:bg-brand-950 dark:text-brand-300">
-        {Array.from(senderName(item))[0]}
+        {initial(item.name || item.email)}
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
